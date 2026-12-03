@@ -172,8 +172,8 @@ float realH(vec2 P) { return demSmooth(P) - demSmooth(vec2(0.0)); }
 // (as an aerial photograph of the Murchison has it), none on the core.
 float treesAt(vec2 S) {
   float sw = fbm(S * 0.006 + 70.0, 0.0);
-  float p = (0.04 + 0.36 * smoothstep(0.45, 0.66, sw)) * (0.6 + 0.7 * smoothstep(400.0, 1500.0, length(S)));
-  return clamp(p * smoothstep(40.0, 200.0, siteDist(S)), 0.0, 1.0);
+  float p = (0.18 + 0.5 * smoothstep(0.42, 0.64, sw)) * (0.8 + 1.4 * smoothstep(400.0, 1500.0, length(S)));   // thicker with distance
+  return clamp(p * smoothstep(30.0, 120.0, siteDist(S)), 0.0, 1.0);
 }
 
 // The terrain at P (m east and north of the observer), for a map of
@@ -536,7 +536,7 @@ vec3 hillsAt(vec3 e, float alt, float hz, float pix) {
   float gully = fbm(q + y * vec2(3.0, 5.0), pix * 30.0);                     // ridges and gullies run downhill
   float patch = fbm(q * 2.6 + y * vec2(40.0, 60.0), pix * 80.0);
   float pine = smoothstep(0.50, 0.64, patch + up * 0.22 + (gully - 0.5) * 0.7 + layer * 0.03);
-  vec3 alb = mix(mix(vec3(0.55, 0.07, 0.015), vec3(0.30, 0.22, 0.10), 0.5 * uGreen), vec3(0.12, 0.13, 0.09), pine);
+  vec3 alb = mix(mix(vec3(0.50, 0.13, 0.06), vec3(0.30, 0.22, 0.10), 0.5 * uGreen), vec3(0.12, 0.13, 0.09), pine);
   alb *= 0.8 + 0.4 * patch;
   alb = mix(alb, vec3(0.80, 0.83, 0.88), uSnow * (0.55 + 0.45 * up) * (1.0 - 0.75 * pine));
   vec3 n = normalize(vec3(-hd * 0.6 + vec2(-hd.y, hd.x) * (gully - 0.5) * 1.8, 0.8));
@@ -695,6 +695,32 @@ float snowAt(vec3 p, vec3 n, float lod) {
   return smoothstep(0.4, 0.6, depth + 0.6 * (fbm(p.xy * 0.4 + 81.0, lod * 0.4) - 0.5)) * smoothstep(0.5, 0.8, n.z);
 }
 
+// The bare red ground at P (m), for lod metres per pixel: in tracts of
+// darker ironstone gravel and paler dust, mottled within.  Less saturated
+// than a photograph's red: the ground in the view, not in a postcard.
+vec3 soilAt(vec2 P, float lod) {
+  float tract = fbm(P * 0.03 + 91.0, lod * 0.03), mottle = fbm(P * 0.35 + 37.0, lod * 0.35);
+  vec3 c = mix(vec3(0.36, 0.10, 0.04), vec3(0.58, 0.12, 0.035), smoothstep(0.28, 0.55, tract));   // gravel to red
+  c = mix(c, vec3(0.60, 0.25, 0.12), smoothstep(0.6, 0.82, tract) * 0.75);                         // to dust
+  return c * (0.82 + 0.36 * mottle);
+}
+
+// Wildflowers in drifts, as the Murchison has them after winter rain:
+// tracts tens of metres across, each mostly of one kind, so many small
+// heads that up close they speckle the ground and from afar tint it.
+// Returns how much of the ground at P they cover; col: their colour.
+float driftAt(vec2 P, float lod, out vec3 col) {
+  float kind = noise(P * 0.011 + 210.0);
+  col = mix(mix(vec3(0.80, 0.57, 0.04), vec3(0.80, 0.55, 0.70), smoothstep(0.32, 0.42, kind)),   // yellow everlastings, pink mulla mulla
+            mix(vec3(0.84, 0.83, 0.74), vec3(0.42, 0.30, 0.62), smoothstep(0.74, 0.82, kind)),   // white everlastings, a few purple
+            smoothstep(0.55, 0.65, kind));
+  float on = kind < 0.37 ? uBloom.x : kind < 0.6 ? uBloom.y : uBloom.z;
+  if (on < 0.01) return 0.0;
+  float dens = smoothstep(0.44, 0.6, fbm(P * 0.018 + 140.0, lod * 0.018)) * on;
+  float heads = smoothstep(0.58, 0.66, noise(P * 9.0 + 5.0)) * (0.7 + 0.3 * noise(P * 23.0));   // heads a few cm across
+  return dens * mix(heads, 0.4, clamp((lod - 0.015) / 0.06, 0.0, 1.0));   // their mean, once smaller than a pixel
+}
+
 // The grassland's colour at P, Q where the ray meets the blades, for lod
 // metres per pixel; near: 1 where the blades stand in relief, slope: 1 -
 // the normal's z, fine: the finest grain (0..1).
@@ -710,7 +736,7 @@ vec3 strawAt(vec2 P, vec2 Q, float lod, float near, float slope, float fine) {
   straw *= 0.75 + 0.5 * fine;
   float tufts = fbm(P * 0.33 + 23.0, lod * 0.33);
   straw *= mix((0.52 + 0.6 * smoothstep(0.35, 0.65, patches)) * (0.7 + 0.6 * smoothstep(0.3, 0.7, tufts)), 1.0, near);   // far off: tufts, and lighter and darker tracts
-  return mix(straw, vec3(0.64, 0.065, 0.006), smoothstep(0.1, 0.32, tufts) * 0.97 * (1.0 - near));     // and bare red ground
+  return mix(straw, soilAt(P, lod), smoothstep(0.1, 0.32, tufts) * 0.97 * (1.0 - near));     // and bare red ground
 }
 
 // The tree whose outline in the map holds P, or is nearest within 2.5 of
@@ -913,14 +939,14 @@ float treeTrace(vec3 ro, vec3 rd, float t0, float pix, out vec3 col, out float t
   float shade = sunPast(hit ? vec3(S, base + T.x + 0.5) : p + vec3(0.0, 0.0, 0.3 + 0.004 * t));
   if (hit) shade *= cloudShade(S);
 #if !UNDER
-  if (!hit) { col = vec3(0.40, 0.045, 0.005); return 1.0; }
+  if (!hit) { col = vec3(0.30, 0.08, 0.03); return 1.0; }
 #endif
   if (!hit) {
     // The ground under the tree: the grassland (as groundAt has it there),
     // giving way to the tree's needles toward the trunk, in its own shade.
     float lod = t * pix / max(-rd.z, 0.15), fine = mix(0.5, noise(p.xy * 31.0), clamp(1.5 - lod * 60.0, 0.0, 1.0));
     float x = length(p.xy - S) / T.y + 0.4 * (noise(p.xy * 1.3 + seed * 50.0) - 0.5);
-    vec3 alb = mix(vec3(0.42, 0.045, 0.005) * (0.75 + 0.5 * fine), strawAt(p.xy, p.xy, lod, clamp(1.5 - lod * 2.5, 0.0, 1.0), 0.0, fine), smoothstep(0.35, 1.0, x));
+    vec3 alb = mix(soilAt(p.xy, lod) * 0.7 * (0.75 + 0.5 * fine), strawAt(p.xy, p.xy, lod, clamp(1.5 - lod * 2.5, 0.0, 1.0), 0.0, fine), smoothstep(0.35, 1.0, x));
     alb = mix(alb, SNOW, snowAt(p, vec3(0.0, 0.0, 1.0), lod) * smoothstep(0.3, 1.0, x));   // less under the boughs
     float sun = shade * cloudShade(p.xy);
     col = aired(litS(alb, vec3(0.0, 0.0, 1.0), sun, 0.78 * (0.6 + 0.4 * smoothstep(0.3, 1.0, x))), p, t, hd);
@@ -1102,7 +1128,7 @@ vec3 groundAt(vec3 e, float t, float pix) {
     float fine = mix(0.5, noise(Q * 31.0), clamp(1.5 - lod * 60.0, 0.0, 1.0));
     vec3 straw = strawAt(P, Q, lod, near, slope, fine);
     straw = mix(straw, straw * 1.35 + vec3(0.03, 0.03, 0.02), sheen * 0.6 * smoothstep(0.3, 0.9, f));   // gusts show the pale side
-    vec3 soil = mix(vec3(0.64, 0.065, 0.006), straw * 0.7, smoothstep(0.45, 0.7, noise(mat2(0.8, -0.6, 0.6, 0.8) * Q * 19.0 + 7.0)) * near);   // soil and litter
+    vec3 soil = mix(soilAt(P, lod), straw * 0.7, smoothstep(0.45, 0.7, noise(mat2(0.8, -0.6, 0.6, 0.8) * Q * 19.0 + 7.0)) * near);   // soil and litter
     vec3 alb = mix(soil, straw, smoothstep(0.0, 0.2, f));
     float ao = 0.58 + 0.42 * smoothstep(0.0, 0.7, f);
     if (fl > 0.9) {
@@ -1117,6 +1143,10 @@ vec3 groundAt(vec3 e, float t, float pix) {
     vec3 tint = uBloom.x * vec3(0.80, 0.57, 0.04) + uBloom.y * vec3(0.80, 0.66, 0.82) + 0.5 * uBloom.z * vec3(0.84, 0.83, 0.74) + uBloom.w * vec3(0.80, 0.60, 0.10);
     float tints = inFlower + uBloom.w;
     if (tints > 0.01) alb = mix(alb, tint / tints, min(tints, 1.0) * 0.08 * grassy * smoothstep(0.15, 0.4, t * pix));
+    vec3 drift;
+    float dc = driftAt(P, lod, drift) * (1.0 - rock) * (1.0 - woody) * (1.0 - onPad) * (1.0 - smoothstep(0.3, 0.8, f));
+    alb = mix(alb, drift, dc);
+    ao = mix(ao, 1.0, dc * 0.5);
 
     // Rock: crags, boulders and steep faces; bedded, cracked, with lichen.
     if (rock > 0.01) {
@@ -1133,7 +1163,7 @@ vec3 groundAt(vec3 e, float t, float pix) {
       n = normalize(n + vec3(fbm(P * 1.1 + 2.0, lod * 1.1) - 0.5, fbm(P * 1.1 + 7.0, lod * 1.1) - 0.5, 0.0) * 1.1 * rock * near);
     }
     // The core's ground: redder where the grass is thin.
-    alb = mix(alb, vec3(0.62, 0.065, 0.006) * (0.8 + 0.25 * noise(P * 4.0) + 0.2 * fine), onPad);
+    alb = mix(alb, soilAt(P, lod) * (0.9 + 0.2 * fine), onPad);
     ao = mix(ao, 1.0, onPad);
     // Saltbush: clumps of leaves over dark gaps.
     if (cov.y > 0.0) {
