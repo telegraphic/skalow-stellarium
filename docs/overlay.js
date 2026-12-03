@@ -20,7 +20,7 @@ export const COLORS = {
   constellation: "rgba(150,170,215,0.30)",
   conName: "rgba(165,180,220,0.50)",
   source: "rgba(255,180,110,0.80)",
-  nvss: "rgba(185,167,255,0.75)",
+  gleamx: "rgba(185,167,255,0.75)",
   snr: "rgba(182,229,138,0.70)",
   calibrator: "#ffd479",
   pulsar: "#7fdfff",
@@ -129,7 +129,7 @@ export class Overlay {
     if (L.horizon) this.horizon();
     if (L.strip) this.strip();
     if (L.snrs) this.snrs();
-    if (L.nvss) this.nvss();
+    if (L.gleamx) this.gleamx();
     if (L.sources) this.sources3c();
     if (L.calib) this.calibrators();
     if (L.pulsars) this.pulsars();
@@ -138,7 +138,6 @@ export class Overlay {
     if (L.planets) this.planets();
     if (L.sunmoon) this.sunMoon();
     if (L.beam || L.strip) this.beamOutline();
-    if (L.chime) this.chimeBeam();
     if (S.selected) this.selection(S.selected);
     if (L.labels) this.labels.draw(ctx);
     return { hits: this.hits, pulsars: this.blink, zoom };
@@ -296,12 +295,12 @@ export class Overlay {
 
   sources3c() { this.pointSources(this.S.data.sources3c, COLORS.source, "rgba(255,200,150,0.85)", 10); }
 
-  // An NVSS source that is also a 3CRR source, or a compact remnant, is
+  // A GLEAM-X source that is also a 3CRR source, or a compact remnant, is
   // drawn once, by that layer when it is on.
-  nvss() {
+  gleamx() {
     const S = this.S, L = S.layers;
-    this.pointSources(S.data.nvss.filter((s) => !(L.sources && s.crr) && !(L.snrs && s.inSnr)),
-      COLORS.nvss, "rgba(200,185,255,0.85)", 9);
+    this.pointSources(S.data.gleamx.filter((s) => !(L.sources && s.crr) && !(L.snrs && s.inSnr)),
+      COLORS.gleamx, "rgba(200,185,255,0.85)", 9);
   }
 
   // A supernova remnant at its size: a circle of the catalogue's mean
@@ -474,25 +473,6 @@ export class Overlay {
       c.beginPath(); c.moveTo(x - 4, y); c.lineTo(x + 4, y); c.moveTo(x, y - 4); c.lineTo(x, y + 4); c.stroke();
       if (S.layers.labels) this.labels.add("beam now", x, y, { prio: 98, color: "rgba(255,255,255,0.9)", font: "600 11px var(--font)", gap: 8 });
     });
-  }
-
-  // CHIME's primary beam: its half-power edges east and west of the
-  // meridian, 1.2 lambda / 20 m across (2.6 deg at 400 MHz, 1.3 deg at 800,
-  // as CHIME's papers give it), from 60 deg south of the zenith to 60 deg
-  // north (its N-S reach, about 120 deg); at the band's ends, kept to
-  // CHIME's 400-800 MHz.
-  chimeBeam() {
-    const S = this.S, F = S.ob.fromEnu, [lo, hi] = S.band.map((f) => Math.min(800, Math.max(400, f)));
-    const edge = (f, color) => {
-      const phi = (1.2 * (299.792458 / f) / 20) / 2, c = Math.cos(phi), s = Math.sin(phi);
-      const side = (sg) => range(-60, 60, 1).map((t) => apply(F, [sg * s, c * Math.sin(t * DEG), c * Math.cos(t * DEG)]));
-      const west = side(-1).reverse();
-      this.line([...side(1), ...west, west[west.length - 1] && side(1)[0]], color, 1.2, [6, 3]);
-    };
-    edge(lo, "rgba(140,230,255,0.85)");
-    if (hi - lo >= 1) edge(hi, "rgba(140,230,255,0.5)");
-    if (S.layers.labels) this.at(apply(F, [0, Math.sin(-50 * DEG), Math.cos(-50 * DEG)]), (x, y) =>
-      this.labels.add("CHIME beam", x, y, { prio: 90, color: "rgba(140,230,255,0.9)", font: "600 11px var(--font)", gap: 10 }));
   }
 
   selection(obj) {

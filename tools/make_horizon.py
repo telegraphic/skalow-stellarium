@@ -24,7 +24,9 @@ import sys
 import urllib.request
 from pathlib import Path
 
-SITE_LAT, SITE_LON = 49.32075144444, -119.62081125
+# The site from docs/site.json, so the skyline and terrain follow it.
+_SITE = json.loads((Path(__file__).resolve().parent.parent / "docs/site.json").read_text())["site"]
+SITE_LAT, SITE_LON = _SITE["lat"], _SITE["lon"]
 EYE_M = 2.0
 STEP_DEG = 0.5
 STEP_M = 30.0

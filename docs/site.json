@@ -1,26 +1,23 @@
 {
   "_comment": "Hand-kept facts for the observatory page. Positions are ICRS (J2000) degrees. catalog.json is generated (tools/build_catalog.py); this file is edited by hand.",
   "site": {
-    "name": "DRAO, Penticton, BC",
-    "lat": 49.32075144444,
-    "lon": -119.62081125,
-    "height_m": 545.0,
-    "tz": "America/Vancouver"
+    "_comment": "SKA-Low array centre: LOW_ARRAY_REF in ska-ost-array-config (WGS84).",
+    "name": "SKA-Low, Inyarrimanha Ilgari Bundara, WA",
+    "lat": -26.82472208,
+    "lon": 116.7644482,
+    "height_m": 365.0,
+    "tz": "Australia/Perth"
   },
   "array": {
-    "_comment": "8 x 8 grid: columns 01-08 run east-west 6.3 m apart, rows A-H north-south 8.5 m apart. HPBW scales as 1/f from the 300 MHz value (as choco's retired skymap job did).",
-    "nx": 8,
-    "ny": 8,
-    "dx_m": 6.3,
-    "dy_m": 8.5,
-    "dish_diameter_m": 6.0,
-    "hpbw_deg_at_300mhz": 11.5
+    "_comment": "One SKA-Low station: a 38 m aperture array. HPBW about 462.5 / f(MHz) deg, scaled as 1/f.",
+    "station_diameter_m": 38,
+    "hpbw_deg_at_300mhz": 1.5417
   },
-  "band_mhz": [150, 1600],
-  "default_band_mhz": [400, 800],
+  "band_mhz": [50, 350],
+  "default_band_mhz": [150, 150],
   "pointings": [
-    { "id": "taua", "label": "Tau A", "source": "Tau A", "note": "All dishes since 2026-10-24." },
-    { "id": "cyga", "label": "Cyg A", "source": "Cyg A", "note": "Before 2026-10-17, and the A-B rows to 2026-10-23." }
+    { "id": "taua", "label": "Tau A", "source": "Tau A" },
+    { "id": "cyga", "label": "Cyg A", "source": "Cyg A" }
   ],
   "default_pointing": "taua",
   "calibrators": [

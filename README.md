@@ -1,4 +1,12 @@
-# chord-stellarium
+# skalow-stellarium
+
+> **A fork of [chord-stellarium](https://github.com/chord-observatory/chord-stellarium)**,
+> moved to the SKA-Low site at Inyarrimanha Ilgari Bundara: the SKA-Low
+> array centre (from ska-ost-array-config), its core stations, one
+> station's beam (HPBW about 462.5 / f(MHz) degrees, 50–350 MHz), the
+> Murchison's terrain and mulga scrub, and light SKAO branding. The rest
+> of this README is the original's and still describes CHORD at DRAO in
+> places.
 
 The sky above the CHORD pathfinder at DRAO, computed in the browser: the
 408 MHz radio sky, the dishes' beam over any band, 3CRR sources, pulsars,
@@ -31,9 +39,8 @@ choice (Tau A, Cyg A or a declination), not read from the dishes.
 | `docs/moon.png` | The Moon's near side (NASA SVS CGI Moon Kit, LRO; public domain) | `tools/make_moon.py` |
 | `docs/terrain.png` | Real terrain heights 8 km around the site, for the Landscape | `tools/make_terrain.py` |
 | `docs/overlay.js` | Lines, markers, labels, pulsar blinking | by hand |
-| `docs/trace.js` | The drift-trace model under the sky | by hand |
 | `docs/site.json` | Site, array, pointings, calibrators, baseband dumps | **by hand** |
-| `docs/catalog.json` | 3CRR, bright NVSS sources, Galactic SNRs, ATNF pulsars, stars, constellations | `tools/build_catalog.py` |
+| `docs/catalog.json` | 3CRR, bright GLEAM-X sources, Galactic SNRs, ATNF pulsars, stars, constellations | `tools/build_catalog.py` |
 | `docs/frbs.json` | Fast radio bursts: the second CHIME/FRB catalogue's one-off bursts and repeating sources | `tools/make_frbs.py` |
 | `docs/sky.png`, `docs/sky.json` | 408 MHz sky, 2048 × 1024, ICRS plate carrée | `tools/make_sky.py` |
 | `docs/horizon.json` | Terrain skyline every 0.5° of azimuth (optional: flat without it) | `tools/make_horizon.py` |
@@ -57,20 +64,16 @@ To look at a change before pushing, serve `docs/` locally
 
 ## Tools
 
-- `tools/build_catalog.py`: downloads 3CRR, psrcat, d3-celestial, NVSS,
-  TGSS ADR1, 3CR/3C and Green's SNR catalogue and writes
+- `tools/build_catalog.py`: downloads 3CRR, psrcat, d3-celestial,
+  GLEAM-X DR2 and Green's SNR catalogue and writes
   `docs/catalog.json`. Stdlib only. The radio sources in three layers:
   - **3CRR** (173): complete above 10.9 Jy at 178 MHz, but only north of
     +10° and off the Galactic plane.
-  - **NVSS** (555): NVSS components within 4′ grouped into one source,
-    with a spectral index from TGSS (150 MHz) summed over the group, kept
-    when brighter than 5 Jy at 400 MHz, north of −40°. Named after 3CRR,
-    else after 3CR/3C when the position (within twice its error, at most
-    15′) and the flux (within ×3) agree, else NVSS J. Without a TGSS
-    match (59, many of them HII regions with flat spectra) the index is
-    unknown and the page shows the 1.4 GHz flux, not an extrapolation.
-    TGSS's flux scale is off by tens of percent in some fields (3C 286
-    reads 17 Jy at 150 MHz, about 30 % low).
+  - **GLEAM-X** (DR2, Ross et al. 2024, VizieR VIII/113): sources of 4 Jy
+    or more in the 170–231 MHz wide image (about 200 MHz), with the
+    catalogue's power-law spectral index. Marked with a 3CRR name within
+    3′. 700 sources, all south of +30°. Components are not grouped, so a
+    big radio galaxy (Pictor A) can show as more than one source.
   - **Supernova remnants** (310, Green 2024 October): drawn at their
     size; their 1 GHz flux and index give the flux in the band.
   The page scales each source's flux to the band's centre with its index.
@@ -119,12 +122,8 @@ PUPPETEER_CACHE_DIR=$D/cache node shots.mjs http://127.0.0.1:8765/ $D/shots 1400
   turns to any azimuth and tilts from nadir to zenith; Chart is the whole
   sky as a map. With the Horizon layer on, the terrain hides what is below
   the skyline.
-- The beam is a model: a Gaussian main lobe (HPBW 11.5° at 300 MHz,
-  scaled as 1/f) and, for the array, the factor of an ideal 8 × 8 grid
-  (6.3 m east-west, 8.5 m north-south) phased to the beam centre.
-- The drift trace scales the 408 MHz map as f^-2.55, averages it over the
-  dish beam and adds a quiet Sun: a model of one dish's total power, not
-  a measurement.
+- The beam is a model: a Gaussian main lobe for one SKA-Low station
+  (HPBW about 462.5 / f(MHz) degrees), without sidelobes.
 - The Landscape layer (on by default) holds the scenery of the ground
   and dome views: the daylight, the dishes, the clouds and the terrain.
   Without it the sky is the radio sky alone and the ground is plain.

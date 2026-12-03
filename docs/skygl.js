@@ -3,18 +3,17 @@
 // daylight and twilight (atmos.js) and the beam, and shades the ground.
 // The radio sky shows through the daylight and the clouds, as radio waves
 // pass through both.  The Landscape layer is part real, part made up: the
-// hills from 700 m out are the real terrain (terrain.png), with made-up
-// detail and firs; nearer, a made-up plain of bunchgrass that the wind
-// sweeps, with firs, brush and boulders, flowers and snow by the season;
-// over it, clouds from fractal noise on a steady wind.
+// ground from 700 m out is the real terrain (terrain.png), with made-up
+// detail and mulga; nearer, a made-up plain of red soil and sparse grass
+// that the wind sweeps, with mulga, saltbush and stones, and wildflowers
+// after the winter rains; over it, clouds from fractal noise on a steady
+// wind.
 //
 // The beam is drawn over the band: BAND_SAMPLES frequencies between the
 // two slider handles, evenly spaced in 1/f, each tinted by its place in
 // the band (red at the low end, violet at the high end); see beam() for
-// how they combine.  Features that move with frequency (the beam edge,
-// the grating lobes) spread into colour.  Primary beam: a Gaussian of the
-// dish's HPBW.  Array beam: that times the 8 x 8 grid's array factor,
-// phased to the boresight.
+// how they combine.  Features that move with frequency (the beam edge)
+// spread into colour.  The beam: a Gaussian of one SKA-Low station's HPBW.
 
 import { STEREO, MOLL, CAR } from "./proj.js";
 import { LUT_W, LUT_H, LUT_ALT_MIN, LUT_ALT_SPAN } from "./atmos.js";
@@ -94,10 +93,10 @@ vec3 cells(vec2 p, out vec2 off) {
 }
 
 // A tree from its site's random numbers: (height, the radius of its outline,
-// 1 for a pine or 0 for a fir), in metres.
+// 1 for a round crown), in metres: mulga, 3 to 9 m, all round-crowned.
 vec3 treeOf(vec4 t) {
-  float ht = 7.0 + 15.0 * t.a * t.a, pine = step(fract(t.a * 13.0), 0.4);
-  return vec3(ht, min(ht * (0.16 + 0.12 * fract(t.a * 7.0)) * (1.0 + 0.15 * pine), 3.4), pine);
+  float ht = 3.0 + 6.0 * t.a * t.a;
+  return vec3(ht, min(ht * (0.30 + 0.15 * fract(t.a * 7.0)), 3.4), 1.0);
 }
 
 // Whether the tree of cell g (its random numbers t) gives way to a taller
@@ -168,42 +167,31 @@ float demSmooth(vec2 P) {
 }
 float realH(vec2 P) { return demSmooth(P) - demSmooth(vec2(0.0)); }
 
-// The chance that a tree stands at S: few on the open valley floor about
-// the site (as the user's aerial photograph has it), stands and stragglers
-// further out; on the real hills, more on slopes that face north and
-// higher up.
+// The chance that a mulga stands at S: scattered clumps over the plain,
+// groves along the drainage lines that close into dark stands farther out
+// (as an aerial photograph of the Murchison has it), none on the core.
 float treesAt(vec2 S) {
   float sw = fbm(S * 0.006 + 70.0, 0.0);
-  float p = (smoothstep(0.47, 0.64, sw) * 0.5 + smoothstep(0.38, 0.47, sw) * 0.05) * mix(0.08, 1.0, smoothstep(250.0, 550.0, siteDist(S)));
-  float real = smoothstep(260.0, 700.0, length(S));
-  if (real > 0.0) {
-    float north = (demSmooth(S - vec2(0.0, 45.0)) - demSmooth(S + vec2(0.0, 45.0))) / 90.0;   // the slope down to the north
-    float up = demSmooth(S) - demSmooth(vec2(0.0));
-    p = mix(p, (0.07 + 0.55 * smoothstep(0.05, 0.3, north) + 0.3 * smoothstep(150.0, 600.0, up)) * (0.4 + 1.2 * sw), real);
-  }
-  return clamp(p, 0.0, 1.0);
+  float p = (0.04 + 0.36 * smoothstep(0.45, 0.66, sw)) * (0.6 + 0.7 * smoothstep(400.0, 1500.0, length(S)));
+  return clamp(p * smoothstep(40.0, 200.0, siteDist(S)), 0.0, 1.0);
 }
 
 // The terrain at P (m east and north of the observer), for a map of
 // uTexel metres per texel: (height above the array's ground (m); tall: 1 in
 // a tree, falling over 6 m from it, and above 0 wherever trees may stand; cover: 0 rock, 0.5 grass, 0.75
-// brush, 1 tree; beyond 750 m 0.5 .. 1 is the share of trees).  Near
-// the observer it is made up: a plain of low swells; knolls with crags,
-// boulders and stands of fir.  From 260 m to 700 m out it turns into the
-// real terrain, with made-up detail and trees.  The site (SITE) is level
-// and clear, the array's pad flat; sagebrush in patches.
+// brush, 1 tree; beyond 240 m 0.5 .. 1 is the share of trees).  Near
+// the observer it is made up: a flat plain with a few low rises; mulga
+// beyond the core.  From 260 m to 700 m out it turns into the real
+// terrain, with made-up detail and trees.  The site (SITE, the core) is
+// level and clear of trees.
 vec3 terrainAt(vec2 P) {
   float r = length(P), px = uTexel;
-  float swell = (fbm(P * 0.004 + 3.1, px * 0.004) - 0.5) * 18.0;
+  float swell = (fbm(P * 0.004 + 3.1, px * 0.004) - 0.5) * 3.0;
   float real = smoothstep(260.0, 700.0, r);                  // the real terrain takes over
   float hills = smoothstep(0.38, 0.62, fbm(P * 0.0017 + 7.3, px * 0.0017)) * smoothstep(70.0, 300.0, r) * (1.0 - real);
-  float crag = max(hills, real) * smoothstep(0.48, 0.66, fbm(P * 0.011 + 21.0, px * 0.011));
-  float ridged = 1.0 - abs(2.0 * fbm(P * 0.03 + 9.7, px * 0.03) - 1.0);
-  float outcrop = crag * smoothstep(0.78, 0.97, ridged);     // ledges along lines
-  float h = swell + hills * eroded(P * 0.0055 + 11.0, px * 0.0055) * 60.0;
+  float h = swell + hills * eroded(P * 0.0055 + 11.0, px * 0.0055) * 5.0;
   // The real hills, with made-up gullies and bumps finer than their 30 m samples.
-  h = mix(h, realH(P) + (eroded(P * 0.004 + 31.0, px * 0.004) - 0.33) * 45.0 + (fbm(P * 0.02 + 3.0, px * 0.02) - 0.5) * 8.0, real)
-    + outcrop * (2.0 + 4.0 * fbm(P * 0.3 + 2.0, px * 0.3));
+  h = mix(h, realH(P) + (eroded(P * 0.004 + 31.0, px * 0.004) - 0.33) * 5.0 + (fbm(P * 0.02 + 3.0, px * 0.02) - 0.5) * 2.0, real);
   if (real > 0.0) {
     // The real hills are benched and cut: bands of cliff along the contours
     // where the rock crops out, and gullies between spurs.
@@ -219,39 +207,14 @@ vec3 terrainAt(vec2 P) {
   float site = siteDist(P), level = under(10.0, 120.0, site);
   h = smax(h, -0.2, 3.0);                                   // dry hollows silt up into flats
   h = mix(h, min(h, 0.0) * 0.3, level);
-  h += (fbm(P * 0.21 + 14.0, px * 0.21) - 0.5) * 0.5;       // hummocks
+  h += (fbm(P * 0.21 + 14.0, px * 0.21) - 0.5) * 0.15;      // gentle unevenness
   h = mix(h, 0.0, under(0.0, 8.0, pad));                    // the pad is level with the dishes' feet
 
   h = mix(h, 0.0, under(0.0, 10.0, site));                  // the site itself level: the paving and the models' shadows lie on it
 
-  float dry = smoothstep(0.0, 4.0, pad) * smoothstep(-20.0, 0.0, site);   // no boulders or brush on the site
-  float stone = clamp(outcrop * 2.5, 0.0, 1.0) * (1.0 - level);
-  float woody = 0.0, tall = 0.0;
-  vec2 off;
+  float stone = 0.0, woody = 0.0, tall = 0.0;   // no stones or brush in the map: models.js has the low plants
 
-  // Boulders, brush and trees stand at random sites.  Whether a site holds
-  // one is decided at the site, so each stands whole.
-  if (px < 0.5) {
-    // Boulders, in fields.
-    vec3 b = cells(P * 0.25, off);
-    vec2 S = P - off * 4.0;
-    float stony = max(under(0.3, 0.45, noise(S * 0.013 + 50.0)) * 0.4, smoothstep(0.55, 0.7, noise(S * 0.02 + 21.0)) * 0.7);
-    float rad = (0.1 + 0.3 * b.z * b.z) * step(b.y, stony * 0.6) * step(14.0, length(S));
-    float d = rad > 0.0 ? b.x / rad : 2.0;
-    h += sqrt(max(1.0 - d * d, 0.0)) * rad * 3.2 * (0.8 + 0.4 * noise(P * 1.7)) * dry;
-    stone = max(stone, under(1.0, 1.3, d) * dry);
-
-    // Sagebrush, in patches.
-    vec3 c = cells(P * 0.35, off);
-    S = P - off / 0.35;
-    rad = (0.3 + 0.25 * c.z) * step(c.y, 0.7 * smoothstep(0.45, 0.7, noise(S * 0.012 + 30.0)));
-    d = rad > 0.0 ? c.x / rad : 2.0;
-    float bush = dry * (1.0 - stone);
-    h += sqrt(max(1.0 - d * d, 0.0)) * (0.55 + 0.6 * c.z) * (0.75 + 0.5 * noise(P * 3.0)) * bush;
-    woody = 0.5 * under(1.0, 1.35, d) * step(0.5, bush);
-  }
-
-  // Firs.
+  // Trees (mulga; traced with the pine's shape).
   {
     vec2 g0 = floor(P / 7.0);
     float crown = 0.0, edge = 9.0, leafy = 9.0;
@@ -278,11 +241,11 @@ vec3 terrainAt(vec2 P) {
         leafy = min(leafy, length(S) < 240.0 ? d - rad + 0.9 : d - rad);   // a traced tree's needles: inside the outline
       }
     }
-    if (px < 2.0 && r < 750.0) {
+    if (px < 2.0 && r < 240.0) {
       h += crown;
       woody = max(woody, px < 0.5 ? under(0.3, 0.6, leafy) : under(px, 2.0 * px + 0.3, edge));   // near, the grass grows up to a traced outline (and its texels' blur stays inside)
       tall = max(clamp(1.0 - edge / 6.0, 0.0, 1.0), 0.03 * step(0.001, treesAt(P) + treesAt(P + 12.0) + treesAt(P - 12.0)) * step(35.0, r));
-    } else woody = treesAt(P) * 1.6;                           // beyond 750 m the map only knows how many
+    } else woody = treesAt(P) * 1.6;                           // beyond 240 m the map only knows how many (farTrees draws them)
   }
   return vec3(h, tall, woody > 0.0 ? 0.5 + 0.5 * woody : 0.5 - 0.5 * stone);
 }
@@ -338,13 +301,11 @@ uniform float uGround;      // the Horizon layer: the ground is opaque (ground, 
 uniform sampler2D uHz;      // skyline: per azimuth step, altitude in 16 bits (R, G), beyond the maps (B)
 uniform float uHzN;
 uniform vec3 uBore;         // beam centre, ENU
-uniform int uBeamMode;      // 0 off, 1 primary, 2 array
+uniform int uBeamMode;      // 0 off, 1 the station's beam
 uniform float uBeamGain;
 uniform float uFlo;
 uniform float uFhi;
 uniform float uHpbw300;     // deg
-uniform vec2 uSpacing;      // grid spacing east, north (m)
-uniform vec2 uCount;        // dishes east-west, north-south
 uniform sampler2D uLut;     // the daylight sky (atmos.js), display values
 uniform sampler2D uNoise;   // 256 x 256 random values
 uniform mat3 uFromEnu;      // ENU -> J2000
@@ -361,8 +322,8 @@ uniform vec2 uWind;         // the wind's direction (east, north)
 uniform float uEyeH;        // the eye above the plain (m)
 uniform vec4 uArrayBox;     // the array's pad: centre east, north and half-sizes (m) from the eye
 uniform float uSunOverHills; // 1 when the Sun is above the real skyline, 0 behind it
-uniform vec4 uBloom;        // the season (app.js): balsamroot, lupine, yarrow, rabbitbrush in flower (0 .. 1)
-uniform float uGreen;       // the bunchgrass greening (0 .. 1)
+uniform vec4 uBloom;        // the season (app.js): yellow everlastings, mulla mulla, white everlastings, wattle in flower (0 .. 1)
+uniform float uGreen;       // the grass greening (0 .. 1)
 uniform float uSnow;        // the snow lying (0 .. 1)
 uniform sampler2D uMap0;    // the made-up terrain's height maps (MAPS)
 uniform sampler2D uMap1;
@@ -413,16 +374,9 @@ bool cameraOf(vec2 p, out vec3 c) {
 }
 
 ${SKYLINE}
-float arrayFactor(float psi, float n) {
-  float d = sin(psi);
-  if (abs(d) < 1e-4) return 1.0;
-  float a = sin(n * psi) / (n * d);
-  return a * a;
-}
-
 // The beam over the band: brightness is the envelope (the strongest
 // response of any frequency), so a feature only a few frequencies reach,
-// such as one grating lobe, is as bright as in a single-frequency view,
+// such as the edge at one end, is as bright as in a single-frequency view,
 // and the main lobe looks the same for any band.  The colour is the mean
 // tint weighted by p^4, which picks the frequencies that dominate here:
 // white where all respond alike, the band colour where one does.
@@ -432,7 +386,6 @@ vec3 beam(vec3 e) {
   float reach = min(wMax * 2.6, 89.0);
   if (cosOff < cos(reach * DEG) || e.z < 0.0) return vec3(0.0);
   float off = acos(clamp(cosOff, -1.0, 1.0)) / DEG;
-  vec2 du = e.xy - uBore.xy;                                  // direction-cosine offsets (east, north)
   vec3 chroma = vec3(0.0), norm = vec3(0.0);
   float env = 0.0;
   for (int k = 0; k < ${BAND_SAMPLES}; k++) {
@@ -440,10 +393,6 @@ vec3 beam(vec3 e) {
     float f = 1.0 / mix(1.0 / uFlo, 1.0 / uFhi, s);
     float w = uHpbw300 * 300.0 / f;
     float p = exp(-2.7725887 * off * off / (w * w));
-    if (uBeamMode == 2) {
-      float lam = 299.792458 / f;
-      p *= arrayFactor(PI * uSpacing.x * du.x / lam, uCount.x) * arrayFactor(PI * uSpacing.y * du.y / lam, uCount.y);
-    }
     vec3 tint = uFhi - uFlo < 1.0 ? vec3(1.0) : bandTint(s);
     float p2 = p * p;
     chroma += tint * p2 * p2;
@@ -453,7 +402,7 @@ vec3 beam(vec3 e) {
   chroma /= norm;
   float m = max(max(chroma.r, chroma.g), chroma.b);
   vec3 hue = m > 0.0 ? chroma / m : vec3(1.0);
-  return uBeamMode == 2 ? hue * pow(env, 0.45) * 1.2 : hue * env * 0.32;
+  return hue * env * 0.32;
 }
 
 ${NOISE}
@@ -569,9 +518,9 @@ float mistTo(vec3 p, float t) {
   return 1.0 - exp(-t * mean * mistAmount() * (0.2 + patch) * 0.008);
 }
 
-// The real skyline's hills, made up in detail: two nearer ridges in front
-// of the skyline, each with gullies, grass low down and fir above, hazier
-// with distance.
+// The real skyline's rises, made up in detail: two nearer ridges in front
+// of the skyline, each with gullies, red ground and mulga, hazier with
+// distance.
 vec3 hillsAt(vec3 e, float alt, float hz, float pix) {
   vec2 hd = length(e.xy) > 1e-5 ? normalize(e.xy) : vec2(0.0, 1.0);
   float r1 = hz * (0.30 + 0.30 * fbm(hd * 7.0 + 3.0, pix * 7.0));
@@ -585,7 +534,7 @@ vec3 hillsAt(vec3 e, float alt, float hz, float pix) {
   float gully = fbm(q + y * vec2(3.0, 5.0), pix * 30.0);                     // ridges and gullies run downhill
   float patch = fbm(q * 2.6 + y * vec2(40.0, 60.0), pix * 80.0);
   float pine = smoothstep(0.50, 0.64, patch + up * 0.22 + (gully - 0.5) * 0.7 + layer * 0.03);
-  vec3 alb = mix(mix(vec3(0.27, 0.22, 0.13), vec3(0.17, 0.21, 0.09), 0.5 * uGreen), vec3(0.07, 0.10, 0.06), pine);
+  vec3 alb = mix(mix(vec3(0.49, 0.16, 0.07), vec3(0.30, 0.22, 0.10), 0.5 * uGreen), vec3(0.12, 0.13, 0.09), pine);
   alb *= 0.8 + 0.4 * patch;
   alb = mix(alb, vec3(0.80, 0.83, 0.88), uSnow * (0.55 + 0.45 * up) * (1.0 - 0.75 * pine));
   vec3 n = normalize(vec3(-hd * 0.6 + vec2(-hd.y, hd.x) * (gully - 0.5) * 1.8, 0.8));
@@ -600,7 +549,7 @@ vec3 hillsAt(vec3 e, float alt, float hz, float pix) {
 
 // ---- the made-up terrain, ray-marched through its height maps
 
-const float GRASS = 0.26;                // the tallest bunchgrass (m)
+const float GRASS = 0.26;                // the tallest grass (m)
 
 // The terrain's maps (built once from terrainAt; skygl.js) around the
 // observer, as stored: (height high byte, low byte, tall, cover).
@@ -633,25 +582,26 @@ float cloudShade(vec2 P) {
 }
 
 
-// The bunchgrass standing at Q (m): its height, 0..1 of GRASS.
+// The grass standing at Q (m): its height, 0..1 of GRASS.
 float grassH(vec2 Q) {
   float m = 0.6 * noise(mat2(0.6, 0.8, -0.8, 0.6) * Q * 4.5) + 0.4 * noise(mat2(-0.5, 0.87, -0.87, -0.5) * Q * 10.0 + 31.0);   // two grids at odd angles: no lattice from above
-  float bunch = smoothstep(0.24, 0.56, m);
+  float clump = smoothstep(0.63, 0.78, noise(mat2(0.7, -0.71, 0.71, 0.7) * Q * 0.6 + 17.0));   // tussocks gather in clumps a metre or two across
+  float bunch = smoothstep(0.45, 0.75, m) * clump;   // bare red soil between
   return bunch * (0.3 + 0.7 * noise(mat2(0.8, 0.6, -0.6, 0.8) * Q * 41.0));
 }
 
 // The wildflower that may stand in the half-metre cell g, in flower as the
 // season has it (uBloom), more of them in some tracts than others.  rr:
-// the cell's random numbers (rr.a the kind: under 0.45 arrowleaf
-// balsamroot, a yellow daisy; under 0.8 lupine, a violet spike; else
-// yarrow, a low white dome); c: where it stands; top: the top of its head
+// the cell's random numbers (rr.a the kind: under 0.45 a yellow
+// everlasting; under 0.8 mulla mulla, a fluffy pink-white cone; else a
+// white everlasting, a low dome); c: where it stands; top: the top of its head
 // (m); RV: the head's radius and half-height (m).  False where none.
 // Whether it grows depends on its own place, not on the pixel's.
 bool flowerIn(vec2 g, out vec4 rr, out vec2 c, out float top, out vec2 RV) {
   rr = texture2D(uNoise, (g + 0.5) / 256.0);
   c = (g + 0.15 + 0.7 * rr.gb) * 0.5;
   top = 0.22 + 0.16 * fract(rr.a * 7.0);
-  RV = rr.a < 0.45 ? vec2(0.055, 0.03) : rr.a < 0.8 ? vec2(0.024, 0.10) : vec2(0.055, 0.026);
+  RV = rr.a < 0.45 ? vec2(0.055, 0.03) : rr.a < 0.8 ? vec2(0.04, 0.07) : vec2(0.055, 0.026);
   if (rr.r >= 0.4) return false;
   float on = rr.a < 0.45 ? uBloom.x : rr.a < 0.8 ? uBloom.y : 0.5 * uBloom.z;
   return rr.r < 0.4 * on * (0.3 + 0.7 * smoothstep(0.2, 0.8, noise(c * 0.12 + 60.0)));
@@ -660,7 +610,7 @@ bool flowerIn(vec2 g, out vec4 rr, out vec2 c, out float top, out vec2 RV) {
 // The cover of the ground from a map texel: rock, brush and tree, each 0..1.
 vec3 coverOf(vec4 m, vec2 P, float lod) {
   float woody = clamp(2.0 * m.a - 1.0, 0.0, 1.0);
-  if (length(P) >= 750.0) return vec3(clamp(1.0 - 2.0 * m.a, 0.0, 1.0), 0.0, 0.0);   // far off, the trees are farTrees'
+  if (length(P) >= 240.0) return vec3(clamp(1.0 - 2.0 * m.a, 0.0, 1.0), 0.0, 0.0);   // from 240 m, the trees are farTrees'
   float tree = smoothstep(0.6, 0.85, woody);
   return vec3(clamp(1.0 - 2.0 * m.a, 0.0, 1.0), smoothstep(0.1, 0.35, woody) * (1.0 - tree), tree);
 }
@@ -669,7 +619,7 @@ vec3 coverOf(vec4 m, vec2 P, float lod) {
 // of the ground: 0 .. 2 share, share on average.
 float clumpAt(vec2 P, float share) { return share * 2.0 * smoothstep(0.3, 0.7, noise(P * 0.02 + 70.0)); }
 
-// Far off (from 750 m, where the maps hold only the share of trees) the
+// From 240 m (where the maps hold only the share of trees) the
 // trees stand one to a 12 m cell, in clumpAt of the cells, and are drawn
 // where they stand in front of the slope.  The ray to P passes a
 // trunk a (m) short of P along the ground, at a * rise above the slope
@@ -693,7 +643,8 @@ float farTrees(vec2 P, vec2 hd, float rise, float share, float lod, out float si
     float a = dot(D, hd), b = dot(D, hp), z = max(a, 0.0) * rise / T.x;
     if (a < -T.y || z > 1.0 || a < best) continue;
     float w = T.z < 0.5 ? T.y * (1.0 - z) * (0.8 + 0.2 * sin(z * 31.0 + t.a * 40.0))        // a fir: a ragged cone
-                        : z < 0.5 ? 0.12 * T.y : T.y * sqrt(max(1.0 - pow((z - 0.75) * 4.0, 2.0), 0.0));   // a pine: a trunk under a crown
+                        : z < 0.38 ? T.y * (0.05 + 0.06 * smoothstep(0.2, 0.38, z))   // a mulga: a thin trunk, forking as it nears the crown,
+                        : T.y * pow(max(1.0 - pow((z - 0.69) / 0.31, 2.0), 0.0), 0.35) * (0.85 + 0.15 * sin(b * 3.0 + t.a * 40.0));   // under a wide, flat-topped crown
     float c = smoothstep(-lod, lod, w - abs(b));
     if (c > 0.0) { cover = max(cover, c); best = a; side = clamp(b / max(w, 0.01), -1.0, 1.0); up = z; }
   }
@@ -757,7 +708,7 @@ vec3 strawAt(vec2 P, vec2 Q, float lod, float near, float slope, float fine) {
   straw *= 0.75 + 0.5 * fine;
   float tufts = fbm(P * 0.33 + 23.0, lod * 0.33);
   straw *= mix((0.52 + 0.6 * smoothstep(0.35, 0.65, patches)) * (0.7 + 0.6 * smoothstep(0.3, 0.7, tufts)), 1.0, near);   // far off: tufts, and lighter and darker tracts
-  return mix(straw, vec3(0.33, 0.28, 0.21), smoothstep(0.6, 0.75, tufts) * 0.6 * (1.0 - near));     // and bare ground
+  return mix(straw, vec3(0.55, 0.17, 0.06), smoothstep(0.1, 0.32, tufts) * 0.97 * (1.0 - near));     // and bare red ground
 }
 
 // The tree whose outline in the map holds P, or is nearest within 2.5 of
@@ -960,14 +911,14 @@ float treeTrace(vec3 ro, vec3 rd, float t0, float pix, out vec3 col, out float t
   float shade = sunPast(hit ? vec3(S, base + T.x + 0.5) : p + vec3(0.0, 0.0, 0.3 + 0.004 * t));
   if (hit) shade *= cloudShade(S);
 #if !UNDER
-  if (!hit) { col = vec3(0.2, 0.17, 0.1); return 1.0; }
+  if (!hit) { col = vec3(0.34, 0.11, 0.04); return 1.0; }
 #endif
   if (!hit) {
     // The ground under the tree: the grassland (as groundAt has it there),
     // giving way to the tree's needles toward the trunk, in its own shade.
     float lod = t * pix / max(-rd.z, 0.15), fine = mix(0.5, noise(p.xy * 31.0), clamp(1.5 - lod * 60.0, 0.0, 1.0));
     float x = length(p.xy - S) / T.y + 0.4 * (noise(p.xy * 1.3 + seed * 50.0) - 0.5);
-    vec3 alb = mix(vec3(0.22, 0.14, 0.075) * (0.75 + 0.5 * fine), strawAt(p.xy, p.xy, lod, clamp(1.5 - lod * 2.5, 0.0, 1.0), 0.0, fine), smoothstep(0.35, 1.0, x));
+    vec3 alb = mix(vec3(0.36, 0.11, 0.04) * (0.75 + 0.5 * fine), strawAt(p.xy, p.xy, lod, clamp(1.5 - lod * 2.5, 0.0, 1.0), 0.0, fine), smoothstep(0.35, 1.0, x));
     alb = mix(alb, SNOW, snowAt(p, vec3(0.0, 0.0, 1.0), lod) * smoothstep(0.3, 1.0, x));   // less under the boughs
     float sun = shade * cloudShade(p.xy);
     col = aired(litS(alb, vec3(0.0, 0.0, 1.0), sun, 0.78 * (0.6 + 0.4 * smoothstep(0.3, 1.0, x))), p, t, hd);
@@ -978,12 +929,12 @@ float treeTrace(vec3 ro, vec3 rd, float t0, float pix, out vec3 col, out float t
   vec3 alb;
   if (bark > 0.5) {
     float furrow = noise(vec2(atan(q.y, q.x) * 7.0, q.z * 1.8) + seed * 30.0);
-    alb = mix(vec3(0.10, 0.08, 0.07), T.z > 0.5 ? vec3(0.30, 0.17, 0.09) : vec3(0.17, 0.13, 0.10), smoothstep(0.3, 0.7, furrow));
+    alb = mix(vec3(0.10, 0.08, 0.07), vec3(0.18, 0.14, 0.11), smoothstep(0.3, 0.7, furrow));   // mulga's dark, fibrous bark
   } else {
     float needles = mix(0.5, noise(vec2(q.x - q.y, q.z * 1.4) * 11.0) * 0.5 + noise(q.xy * 12.0 + q.z * 3.0) * 0.5, near);
     float kind = noise(S * 0.11 + 40.0);
-    vec3 deep = mix(vec3(0.010, 0.020, 0.018), vec3(0.018, 0.024, 0.014), kind);
-    vec3 tip = T.z > 0.5 ? mix(vec3(0.050, 0.072, 0.040), vec3(0.064, 0.080, 0.042), kind) : mix(vec3(0.030, 0.058, 0.046), vec3(0.042, 0.066, 0.044), kind);
+    vec3 deep = mix(vec3(0.030, 0.034, 0.026), vec3(0.036, 0.036, 0.026), kind);   // mulga: grey-green phyllodes
+    vec3 tip = mix(vec3(0.095, 0.105, 0.075), vec3(0.115, 0.115, 0.080), kind);
     alb = mix(deep, tip, smoothstep(0.15, 0.9, open * 0.65 + needles * 0.45));
     alb = mix(alb, SNOW, uSnow * 0.5 * open * smoothstep(0.55, 0.9, n.z) * smoothstep(0.35, 0.65, needles));   // snow on the boughs' tops
     n = normalize(n + (needles - 0.5) * 0.6 * near);
@@ -1026,7 +977,7 @@ vec3 groundAt(vec3 e, float t, float pix) {
     float woody = max(cov.y, cov.z);
     float rock = clamp(max(cov.x * 1.6, smoothstep(mix(0.13, 0.28, near), mix(0.3, 0.5, near), slope)) * (1.0 - smoothstep(0.0, 0.2, woody)), 0.0, 1.0);
     vec2 pq = abs(P - uArrayBox.xy) - uArrayBox.zw + 2.0;
-    float onPad = 1.0 - smoothstep(-0.5, 0.5, max(pq.x, pq.y));
+    float onPad = 0.3 * (1.0 - smoothstep(-0.5, 0.5, max(pq.x, pq.y)));   // the core: grazed thinner, not bare
     float grassy = (1.0 - rock) * (1.0 - onPad) * (1.0 - woody);
     float inFlower = dot(uBloom.xyz, vec3(1.0, 1.0, 0.5));
 #if FLOWERS
@@ -1086,9 +1037,9 @@ vec3 groundAt(vec3 e, float t, float pix) {
                       : ca > -0.6 ? vec3(0.95, 0.68, 0.04) * (0.62 + 0.38 * smoothstep(0.0, 0.5, pet)) * (0.75 + 0.25 * ca)
                       : vec3(0.22, 0.27, 0.10);
               } else if (rr.a < 0.8) {
-                float whorl = sin(l.z * 12.0 + 0.5 * sin(th * 4.0));   // rings of pea flowers up the spike
-                flCol = mix(vec3(0.17, 0.09, 0.50), vec3(0.40, 0.29, 0.80), smoothstep(-0.3, 0.6, whorl));
-                flCol = mix(flCol, vec3(0.40, 0.45, 0.32), smoothstep(0.65, 0.95, l.z));   // buds at the tip
+                float fleck = sin(th * 11.0 + l.z * 9.0) * sin(l.z * 23.0 + th * 3.0);   // magenta tips among the white hairs
+                flCol = mix(vec3(0.86, 0.82, 0.90), vec3(0.62, 0.22, 0.55), smoothstep(0.55, 0.9, fleck));
+                flCol = mix(flCol, vec3(0.30, 0.28, 0.26), smoothstep(0.85, 0.98, l.z));   // the dark-flecked tip
               } else {
                 float florets = sin(l.x * 13.0 + rr.b * 9.0) * sin(l.y * 13.0 + rr.g * 9.0);
                 flCol = mix(vec3(0.58, 0.58, 0.46), vec3(0.90, 0.89, 0.80), smoothstep(-0.5, 0.3, florets));
@@ -1143,13 +1094,13 @@ vec3 groundAt(vec3 e, float t, float pix) {
         float a = dot(D, hd) * drop, b = dot(D, vec2(-hd.y, hd.x));
         float d = length(vec2(b / RV.x, a / RV.y)), r = min(RV.x, RV.y) / (t * pix);   // d: 1 at its edge; r: its radius in pixels
         float cv = clamp(0.5 + (1.0 - d) * r, 0.0, 1.0) * min(sqrt(RV.x * RV.y) / (t * pix), 1.0);
-        if (cv > flCov) { flCov = cv; flCol = rr.a < 0.45 ? vec3(0.80, 0.57, 0.04) : rr.a < 0.8 ? vec3(0.28, 0.19, 0.65) : vec3(0.84, 0.83, 0.74); }
+        if (cv > flCov) { flCov = cv; flCol = rr.a < 0.45 ? vec3(0.80, 0.57, 0.04) : rr.a < 0.8 ? vec3(0.80, 0.66, 0.82) : vec3(0.84, 0.83, 0.74); }
       }
     }
     float fine = mix(0.5, noise(Q * 31.0), clamp(1.5 - lod * 60.0, 0.0, 1.0));
     vec3 straw = strawAt(P, Q, lod, near, slope, fine);
     straw = mix(straw, straw * 1.35 + vec3(0.03, 0.03, 0.02), sheen * 0.6 * smoothstep(0.3, 0.9, f));   // gusts show the pale side
-    vec3 soil = mix(vec3(0.33, 0.28, 0.21), straw * 0.7, smoothstep(0.45, 0.7, noise(mat2(0.8, -0.6, 0.6, 0.8) * Q * 19.0 + 7.0)) * near);   // soil and litter
+    vec3 soil = mix(vec3(0.55, 0.17, 0.06), straw * 0.7, smoothstep(0.45, 0.7, noise(mat2(0.8, -0.6, 0.6, 0.8) * Q * 19.0 + 7.0)) * near);   // soil and litter
     vec3 alb = mix(soil, straw, smoothstep(0.0, 0.2, f));
     float ao = 0.58 + 0.42 * smoothstep(0.0, 0.7, f);
     if (fl > 0.9) {
@@ -1159,9 +1110,9 @@ vec3 groundAt(vec3 e, float t, float pix) {
     alb = mix(alb, flCol, flCov);
     ao = mix(ao, 1.0, flCov);
     lit = mix(lit, 1.0, flCov);
-    // Farther still, the flowers in season tint the grass, and rabbitbrush
+    // Farther still, the flowers in season tint the grass, and wattle
     // gilds it in the autumn.
-    vec3 tint = uBloom.x * vec3(0.80, 0.57, 0.04) + uBloom.y * vec3(0.28, 0.19, 0.65) + 0.5 * uBloom.z * vec3(0.84, 0.83, 0.74) + uBloom.w * vec3(0.80, 0.60, 0.10);
+    vec3 tint = uBloom.x * vec3(0.80, 0.57, 0.04) + uBloom.y * vec3(0.80, 0.66, 0.82) + 0.5 * uBloom.z * vec3(0.84, 0.83, 0.74) + uBloom.w * vec3(0.80, 0.60, 0.10);
     float tints = inFlower + uBloom.w;
     if (tints > 0.01) alb = mix(alb, tint / tints, min(tints, 1.0) * 0.08 * grassy * smoothstep(0.15, 0.4, t * pix));
 
@@ -1179,15 +1130,15 @@ vec3 groundAt(vec3 e, float t, float pix) {
       ao = mix(ao, 0.75 + 0.25 * beds, smoothstep(0.25, 0.6, rock));
       n = normalize(n + vec3(fbm(P * 1.1 + 2.0, lod * 1.1) - 0.5, fbm(P * 1.1 + 7.0, lod * 1.1) - 0.5, 0.0) * 1.1 * rock * near);
     }
-    // The array's gravel pad.
-    alb = mix(alb, vec3(0.31, 0.30, 0.28) * (0.8 + 0.25 * noise(P * 4.0) + 0.2 * fine), onPad);
+    // The core's ground: redder where the grass is thin.
+    alb = mix(alb, vec3(0.53, 0.17, 0.06) * (0.8 + 0.25 * noise(P * 4.0) + 0.2 * fine), onPad);
     ao = mix(ao, 1.0, onPad);
-    // Sagebrush: clumps of leaves over dark gaps.
+    // Saltbush: clumps of leaves over dark gaps.
     if (cov.y > 0.0) {
       float clump = fbm(P * 5.0 + 3.0, lod * 5.0), leaves = mix(0.5, noise(P * 37.0), clamp(1.5 - lod * 70.0, 0.0, 1.0));
-      vec3 leaf = mix(vec3(0.27, 0.31, 0.25), vec3(0.33, 0.31, 0.21), noise(P * 0.5));
+      vec3 leaf = mix(vec3(0.28, 0.34, 0.29), vec3(0.36, 0.36, 0.26), noise(P * 0.5));   // grey-green
       leaf *= (0.45 + 0.9 * smoothstep(0.3, 0.7, clump)) * (0.8 + 0.4 * leaves);
-      // Rabbitbrush among the sage, in patches, golden on top in flower.
+      // Wattle among the scrub, in patches, golden on top in flower.
       float gold = smoothstep(0.55, 0.6, noise(P * 0.13 + 77.0)) * uBloom.w * smoothstep(0.4, 0.75, clump) * smoothstep(0.4, 0.8, n.z);
       leaf = mix(leaf, vec3(0.80, 0.60, 0.10) * (0.6 + 0.5 * leaves), gold);
       alb = mix(alb, leaf, cov.y);
@@ -1201,8 +1152,8 @@ vec3 groundAt(vec3 e, float t, float pix) {
       float needles = 0.5 * (noise(a1 * 13.0) + noise(a2 * 13.0));
       needles = mix(0.5, needles, clamp(1.5 - lod * 26.0, 0.0, 1.0));
       float kind = noise(P * 0.11 + 40.0);
-      vec3 deep = mix(vec3(0.012, 0.024, 0.021), vec3(0.021, 0.028, 0.016), kind);
-      vec3 tip = mix(vec3(0.036, 0.068, 0.052), vec3(0.060, 0.080, 0.045), kind);
+      vec3 deep = mix(vec3(0.030, 0.034, 0.026), vec3(0.036, 0.036, 0.026), kind);
+      vec3 tip = mix(vec3(0.095, 0.105, 0.075), vec3(0.115, 0.115, 0.080), kind);
       vec3 tree = mix(deep, tip, smoothstep(0.3, 0.75, spray * 0.6 + needles * 0.4) * smoothstep(0.5, 1.05, cavity));
       alb = mix(alb, tree * (0.5 + 0.5 * near), cov.z);                     // far stands read dark
       ao = mix(ao, 0.35 + 0.65 * smoothstep(0.45, 1.05, cavity), cov.z);
@@ -1212,7 +1163,7 @@ vec3 groundAt(vec3 e, float t, float pix) {
     // litter that closes up where they stand thick; farther still (a pixel
     // wider than 3 m), their share of the view.
     float ft = 0.0;
-    if (m.a > 0.5 && length(P) >= 750.0) {
+    if (m.a > 0.5 && length(P) >= 240.0) {
       float share = clamp(2.0 * m.a - 1.0, 0.0, 1.0), across = t * pix, side, up;
       float rise = max(-dot(n.xy, hd) / max(n.z, 0.2) - e.z / max(length(e.xy), 1e-4), 0.03);
 #if FARTREES
@@ -1222,11 +1173,12 @@ vec3 groundAt(vec3 e, float t, float pix) {
 #endif
       ft = mix(ft, share * min(0.3 / rise, 0.9), smoothstep(3.0, 8.0, across));
       float kind = noise(P * 0.11 + 40.0);
-      vec3 deep = mix(vec3(0.012, 0.024, 0.021), vec3(0.021, 0.028, 0.016), kind);
-      vec3 tip = mix(vec3(0.036, 0.068, 0.052), vec3(0.060, 0.080, 0.045), kind);
+      vec3 deep = mix(vec3(0.030, 0.034, 0.026), vec3(0.036, 0.036, 0.026), kind);
+      vec3 tip = mix(vec3(0.095, 0.105, 0.075), vec3(0.115, 0.115, 0.080), kind);
       vec3 nt = normalize(vec3(-hd * sqrt(max(1.0 - side * side, 0.0)) + vec2(-hd.y, hd.x) * side, 0.3 + 0.5 * up));
       alb = mix(alb, deep + vec3(0.008, 0.006, 0.003), smoothstep(0.25, 0.85, clumpAt(P, share)) * 0.95);
-      alb = mix(alb, mix(deep, tip, 0.3 + 0.5 * up) * 0.6, ft);
+      vec3 crown = mix(deep, tip, 0.3 + 0.5 * up) * 0.6;
+      alb = mix(alb, up < 0.4 ? vec3(0.10, 0.08, 0.07) : crown, ft);   // the dark trunk under the crown
       n = normalize(mix(n, nt, ft));
       ao = mix(ao, 0.5 + 0.3 * up, ft);
     }
@@ -1670,8 +1622,6 @@ export class SkyGL {
     gl.uniform1f(u.uFlo, p.band[0]);
     gl.uniform1f(u.uFhi, p.band[1]);
     gl.uniform1f(u.uHpbw300, p.array.hpbw_deg_at_300mhz);
-    gl.uniform2f(u.uSpacing, p.array.dx_m, p.array.dy_m);
-    gl.uniform2f(u.uCount, p.array.nx, p.array.ny);
     gl.uniform1i(u.uSky, 0);
     gl.uniform1i(u.uHz, 1);
     gl.uniform1f(u.uHzN, this.hzN);

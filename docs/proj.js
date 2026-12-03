@@ -43,7 +43,7 @@ export function makeCamera(view, ob) {
     const F = view.frame === "gal" ? transpose(ICRS_TO_GAL) : IDENT;
     M = mul(F, mul(Rz(view.lon0 * DEG), MIRROR));
   }
-  // The free area: right of the panel (insetL) and above the trace (insetB).
+  // The free area: right of the panel (insetL) and above any bottom inset (insetB).
   const il = view.insetL || 0, iw = view.w - il, ih = view.h - (view.insetB || 0);
   const s = fitScale(proj, iw, ih) * view.zoom;
   return { proj, M, Mt: transpose(M), s, cx: il + iw / 2, cy: ih / 2, pan: view.pan, w: view.w, h: view.h };
