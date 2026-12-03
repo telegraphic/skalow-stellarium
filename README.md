@@ -14,11 +14,10 @@ CHIME's fast radio bursts,
 the baseband dumps, stars, planets, the Sun and the Moon, over the real
 skyline, at any time.
 
-- Page: <https://chord-observatory.github.io/chord-stellarium/>, also at
-  <https://ctc.chord-observatory.ca/observatory/>, which redirects here
-  (chord-sysops `proxy_nginx`). choco's menu links the proxy address.
-- A link keeps the moment and the view, for example
-  `#t=2026-10-30T10:59:20Z&p=taua&v=dome` (the Tau A baseband dump).
+- Page: <https://telegraphic.github.io/skalow-stellarium/>.
+- A link keeps the moment, the view and the beam, for example
+  `#t=2026-09-01T20:00:00Z&v=dome&bf=radec&bp=83.63,22.01` (the beam
+  tracking Tau A).
   `#kiosk` hides the controls, for wall displays.
 
 The page is static: no server, no live data. The dish pointing is a
