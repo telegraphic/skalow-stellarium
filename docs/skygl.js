@@ -445,8 +445,9 @@ float hg(float mu, float g) { float g2 = g * g; return (1.0 - g2) / pow(1.0 + g2
 // Distance (km) along e to a cloud deck h km up, on a curved Earth.
 float deck(vec3 e, float h) { float b = 6371.0 * e.z; return sqrt(b * b + 2.0 * 6371.0 * h + h * h) - b; }
 
+#define CLOUD_COVER 0.66
 float cumulus(vec2 q, float lod) {
-  float cover = 0.5 + 0.24 * (noise(q * 0.02 + 40.0) - 0.5);
+  float cover = CLOUD_COVER + 0.24 * (noise(q * 0.02 + 40.0) - 0.5);   // the Murchison: mostly clear
   return smoothstep(cover, cover + 0.2, fbm(q * 0.45 - uWind * uTime * 0.0027, lod));
 }
 
@@ -464,7 +465,7 @@ vec4 cloudsAt(vec3 e, float pix, vec3 behind) {
   float d8 = deck(e, 8.0);
   vec2 q8 = e.xy * d8, wp = vec2(-uWind.y, uWind.x);
   vec2 qs = vec2(dot(q8, uWind) * 0.05, dot(q8, wp) * 0.4) - vec2(uTime * 0.0006, 0.0);
-  float c8 = smoothstep(0.55, 0.85, fbm(qs, d8 * pix / max(e.z, 0.04) * 0.4)) * 0.6;
+  float c8 = smoothstep(0.65, 0.9, fbm(qs, d8 * pix / max(e.z, 0.04) * 0.4)) * 0.5;
   c8 *= smoothstep(0.0, 0.1, e.z) * exp(-d8 / 300.0);
   if (c8 > 0.002) {
     vec3 lin = uSunHigh * (0.5 + 0.5 * hg(mu, 0.7)) + uAmbLin * 1.3 + uMoonLin * hg(muM, 0.7) * 0.4 + floorLight;
@@ -1367,7 +1368,7 @@ export class SkyGL {
       return (1 - fy) * ((1 - fx) * at(ix, iy) + fx * at(ix + 1, iy)) + fy * ((1 - fx) * at(ix, iy + 1) + fx * at(ix + 1, iy + 1));
     };
     const k = 2 / Math.max(sun[2], 0.08), qx = P[0] / 1000 + sun[0] * k, qy = P[1] / 1000 + sun[1] * k;
-    const cover = 0.5 + 0.24 * (noise(qx * 0.02 + 40, qy * 0.02 + 40) - 0.5);
+    const cover = 0.66 + 0.24 * (noise(qx * 0.02 + 40, qy * 0.02 + 40) - 0.5);   // as CLOUD_COVER in the shader
     let x = qx * 0.45 - wind[0] * time * 0.0027, y = qy * 0.45 - wind[1] * time * 0.0027, a = 0.5, s = 0, lod = 0.1;
     for (let o = 0; o < 6; o++) {                             // fbm(), as in the shader
       const w = Math.min(1, Math.max(0, 1.5 - 2 * lod));
