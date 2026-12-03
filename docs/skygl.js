@@ -446,7 +446,7 @@ float hg(float mu, float g) { float g2 = g * g; return (1.0 - g2) / pow(1.0 + g2
 // Distance (km) along e to a cloud deck h km up, on a curved Earth.
 float deck(vec3 e, float h) { float b = 6371.0 * e.z; return sqrt(b * b + 2.0 * 6371.0 * h + h * h) - b; }
 
-#define CLOUD_COVER 0.66
+#define CLOUD_COVER 0.74
 float cumulus(vec2 q, float lod) {
   float cover = CLOUD_COVER + 0.24 * (noise(q * 0.02 + 40.0) - 0.5);   // the Murchison: mostly clear
   return smoothstep(cover, cover + 0.2, fbm(q * 0.45 - uWind * uTime * 0.0027, lod));
@@ -466,7 +466,7 @@ vec4 cloudsAt(vec3 e, float pix, vec3 behind) {
   float d8 = deck(e, 8.0);
   vec2 q8 = e.xy * d8, wp = vec2(-uWind.y, uWind.x);
   vec2 qs = vec2(dot(q8, uWind) * 0.05, dot(q8, wp) * 0.4) - vec2(uTime * 0.0006, 0.0);
-  float c8 = smoothstep(0.65, 0.9, fbm(qs, d8 * pix / max(e.z, 0.04) * 0.4)) * 0.5;
+  float c8 = smoothstep(0.72, 0.95, fbm(qs, d8 * pix / max(e.z, 0.04) * 0.4)) * 0.4;
   c8 *= smoothstep(0.0, 0.1, e.z) * exp(-d8 / 300.0);
   if (c8 > 0.002) {
     vec3 lin = uSunHigh * (0.5 + 0.5 * hg(mu, 0.7)) + uAmbLin * 1.3 + uMoonLin * hg(muM, 0.7) * 0.4 + floorLight;
@@ -509,7 +509,7 @@ vec3 hazeAt(vec2 hd) { return skyAt(normalize(vec3(hd, 0.03))); }
 
 // Mist lies in the low ground, thickest about sunrise and sunset, thin by
 // day.  mistTo: how much of the view from the eye to p, t away, it hides.
-float mistAmount() { return 0.2 + 0.8 * under(0.05, 0.25, abs(uSun.z)); }
+float mistAmount() { return 0.05 + 0.6 * under(0.05, 0.25, abs(uSun.z)); }
 vec3 mistColour() {
   return curve((uAmbLin * 1.1 + uSunLin * 0.3 * uSunOverHills * smoothstep(-0.02, 0.1, uSun.z) + uMoonLin * 0.5) * 0.85 + vec3(0.0012, 0.0016, 0.0026));
 }
@@ -536,7 +536,7 @@ vec3 hillsAt(vec3 e, float alt, float hz, float pix) {
   float gully = fbm(q + y * vec2(3.0, 5.0), pix * 30.0);                     // ridges and gullies run downhill
   float patch = fbm(q * 2.6 + y * vec2(40.0, 60.0), pix * 80.0);
   float pine = smoothstep(0.50, 0.64, patch + up * 0.22 + (gully - 0.5) * 0.7 + layer * 0.03);
-  vec3 alb = mix(mix(vec3(0.49, 0.16, 0.07), vec3(0.30, 0.22, 0.10), 0.5 * uGreen), vec3(0.12, 0.13, 0.09), pine);
+  vec3 alb = mix(mix(vec3(0.55, 0.07, 0.015), vec3(0.30, 0.22, 0.10), 0.5 * uGreen), vec3(0.12, 0.13, 0.09), pine);
   alb *= 0.8 + 0.4 * patch;
   alb = mix(alb, vec3(0.80, 0.83, 0.88), uSnow * (0.55 + 0.45 * up) * (1.0 - 0.75 * pine));
   vec3 n = normalize(vec3(-hd * 0.6 + vec2(-hd.y, hd.x) * (gully - 0.5) * 1.8, 0.8));
@@ -710,7 +710,7 @@ vec3 strawAt(vec2 P, vec2 Q, float lod, float near, float slope, float fine) {
   straw *= 0.75 + 0.5 * fine;
   float tufts = fbm(P * 0.33 + 23.0, lod * 0.33);
   straw *= mix((0.52 + 0.6 * smoothstep(0.35, 0.65, patches)) * (0.7 + 0.6 * smoothstep(0.3, 0.7, tufts)), 1.0, near);   // far off: tufts, and lighter and darker tracts
-  return mix(straw, vec3(0.55, 0.17, 0.06), smoothstep(0.1, 0.32, tufts) * 0.97 * (1.0 - near));     // and bare red ground
+  return mix(straw, vec3(0.64, 0.065, 0.006), smoothstep(0.1, 0.32, tufts) * 0.97 * (1.0 - near));     // and bare red ground
 }
 
 // The tree whose outline in the map holds P, or is nearest within 2.5 of
@@ -913,14 +913,14 @@ float treeTrace(vec3 ro, vec3 rd, float t0, float pix, out vec3 col, out float t
   float shade = sunPast(hit ? vec3(S, base + T.x + 0.5) : p + vec3(0.0, 0.0, 0.3 + 0.004 * t));
   if (hit) shade *= cloudShade(S);
 #if !UNDER
-  if (!hit) { col = vec3(0.34, 0.11, 0.04); return 1.0; }
+  if (!hit) { col = vec3(0.40, 0.045, 0.005); return 1.0; }
 #endif
   if (!hit) {
     // The ground under the tree: the grassland (as groundAt has it there),
     // giving way to the tree's needles toward the trunk, in its own shade.
     float lod = t * pix / max(-rd.z, 0.15), fine = mix(0.5, noise(p.xy * 31.0), clamp(1.5 - lod * 60.0, 0.0, 1.0));
     float x = length(p.xy - S) / T.y + 0.4 * (noise(p.xy * 1.3 + seed * 50.0) - 0.5);
-    vec3 alb = mix(vec3(0.36, 0.11, 0.04) * (0.75 + 0.5 * fine), strawAt(p.xy, p.xy, lod, clamp(1.5 - lod * 2.5, 0.0, 1.0), 0.0, fine), smoothstep(0.35, 1.0, x));
+    vec3 alb = mix(vec3(0.42, 0.045, 0.005) * (0.75 + 0.5 * fine), strawAt(p.xy, p.xy, lod, clamp(1.5 - lod * 2.5, 0.0, 1.0), 0.0, fine), smoothstep(0.35, 1.0, x));
     alb = mix(alb, SNOW, snowAt(p, vec3(0.0, 0.0, 1.0), lod) * smoothstep(0.3, 1.0, x));   // less under the boughs
     float sun = shade * cloudShade(p.xy);
     col = aired(litS(alb, vec3(0.0, 0.0, 1.0), sun, 0.78 * (0.6 + 0.4 * smoothstep(0.3, 1.0, x))), p, t, hd);
@@ -1102,7 +1102,7 @@ vec3 groundAt(vec3 e, float t, float pix) {
     float fine = mix(0.5, noise(Q * 31.0), clamp(1.5 - lod * 60.0, 0.0, 1.0));
     vec3 straw = strawAt(P, Q, lod, near, slope, fine);
     straw = mix(straw, straw * 1.35 + vec3(0.03, 0.03, 0.02), sheen * 0.6 * smoothstep(0.3, 0.9, f));   // gusts show the pale side
-    vec3 soil = mix(vec3(0.55, 0.17, 0.06), straw * 0.7, smoothstep(0.45, 0.7, noise(mat2(0.8, -0.6, 0.6, 0.8) * Q * 19.0 + 7.0)) * near);   // soil and litter
+    vec3 soil = mix(vec3(0.64, 0.065, 0.006), straw * 0.7, smoothstep(0.45, 0.7, noise(mat2(0.8, -0.6, 0.6, 0.8) * Q * 19.0 + 7.0)) * near);   // soil and litter
     vec3 alb = mix(soil, straw, smoothstep(0.0, 0.2, f));
     float ao = 0.58 + 0.42 * smoothstep(0.0, 0.7, f);
     if (fl > 0.9) {
@@ -1133,7 +1133,7 @@ vec3 groundAt(vec3 e, float t, float pix) {
       n = normalize(n + vec3(fbm(P * 1.1 + 2.0, lod * 1.1) - 0.5, fbm(P * 1.1 + 7.0, lod * 1.1) - 0.5, 0.0) * 1.1 * rock * near);
     }
     // The core's ground: redder where the grass is thin.
-    alb = mix(alb, vec3(0.53, 0.17, 0.06) * (0.8 + 0.25 * noise(P * 4.0) + 0.2 * fine), onPad);
+    alb = mix(alb, vec3(0.62, 0.065, 0.006) * (0.8 + 0.25 * noise(P * 4.0) + 0.2 * fine), onPad);
     ao = mix(ao, 1.0, onPad);
     // Saltbush: clumps of leaves over dark gaps.
     if (cov.y > 0.0) {
@@ -1370,7 +1370,7 @@ export class SkyGL {
       return (1 - fy) * ((1 - fx) * at(ix, iy) + fx * at(ix + 1, iy)) + fy * ((1 - fx) * at(ix, iy + 1) + fx * at(ix + 1, iy + 1));
     };
     const k = 2 / Math.max(sun[2], 0.08), qx = P[0] / 1000 + sun[0] * k, qy = P[1] / 1000 + sun[1] * k;
-    const cover = 0.66 + 0.24 * (noise(qx * 0.02 + 40, qy * 0.02 + 40) - 0.5);   // as CLOUD_COVER in the shader
+    const cover = 0.74 + 0.24 * (noise(qx * 0.02 + 40, qy * 0.02 + 40) - 0.5);   // as CLOUD_COVER in the shader
     let x = qx * 0.45 - wind[0] * time * 0.0027, y = qy * 0.45 - wind[1] * time * 0.0027, a = 0.5, s = 0, lod = 0.1;
     for (let o = 0; o < 6; o++) {                             // fbm(), as in the shader
       const w = Math.min(1, Math.max(0, 1.5 - 2 * lod));

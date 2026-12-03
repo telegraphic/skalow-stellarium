@@ -76,7 +76,7 @@ void main() {
   int mat = int(vMat + 0.5);
   if ((mat == 7) != (uPass > 0.5)) discard;
   if (dot(n, view) < 0.0) n = -n;
-  vec3 alb = mat == 10 ? vec3(0.46, 0.30, 0.24) * (0.9 + 0.2 * grain(vPos.xy, 4.0))   // steel mesh over red soil
+  vec3 alb = mat == 10 ? vec3(0.44, 0.33, 0.31) * (0.9 + 0.2 * grain(vPos.xy, 4.0))   // steel mesh over red soil
     : mat == 11 ? vec3(0.30, 0.34, 0.26) * (0.8 + 0.4 * grain(vPos.xy, 9.0))         // grey-green stems
     : mat == 7 ? vec3(0.62, 0.63, 0.65) : vec3(0.78);
   vec3 col = shade(alb, n, uCloud, 0.0);
