@@ -6,6 +6,7 @@ import {
   enuFromAltaz, enuFromHaDec, hpbwDeg,
 } from "./astro.js";
 import { project, copies, maxJump } from "./proj.js";
+import { EYE_M } from "./layout.js";
 
 const GAL_TO_ICRS = transpose(ICRS_TO_GAL);
 const SIDEREAL_DEG_PER_HOUR = 15.0410686;
@@ -127,6 +128,7 @@ export class Overlay {
     if (L.constellations) this.constellations();
     if (L.stars) this.stars();
     if (L.horizon) this.horizon();
+    if (L.stnames && S.ground && S.stations) this.stationNames();
     if (L.strip) this.strip();
     if (L.snrs) this.snrs();
     if (L.gleamx) this.gleamx();
@@ -172,6 +174,18 @@ export class Overlay {
     for (const dx of copies(cam)) {
       const x = p[0] + dx, y = p[1];
       if (x > -margin && x < cam.w + margin && y > -margin && y < cam.h + margin) fn(x, y);
+    }
+  }
+
+  // Each station's name just above its antennas (2 m up); the nearer
+  // stations win where labels would overlap.
+  stationNames() {
+    const S = this.S, F = S.ob.fromEnu;
+    for (const s of S.stations) {
+      const d = Math.hypot(s.at[0], s.at[1]);
+      if (d < 25) continue;                                  // the one underfoot
+      this.at(apply(F, norm([s.at[0], s.at[1], 2 - EYE_M])), (x, y) =>
+        this.labels.add(s.label, x, y, { prio: 40 - d / 100, color: "rgba(255,255,255,0.8)", font: "10px var(--font)", center: true }), 20, true);
     }
   }
 

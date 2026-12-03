@@ -82,10 +82,10 @@ export const STATIONS = [
 /** A station's ground plane: radius (m).  Its 256 antennas stand within 19 m (a 38 m station). */
 export const STATION_R = 20;
 
-/** The stations for models.js: { at: m east and north of the eye, rot:
- *  deg clockwise }, AA*'s, or all (AA4) when full. */
+/** The stations for models.js and the overlay: { label, at: m east and
+ *  north of the eye, rot: deg clockwise }, AA*'s, or all (AA4) when full. */
 export function siteModels(full) {
-  return { stations: STATIONS.filter((s) => full || s[3]).map((s) => ({ at: toEye([s[1], s[2]]), rot: s[4] })) };
+  return { stations: STATIONS.filter((s) => full || s[3]).map((s) => ({ label: s[0], at: toEye([s[1], s[2]]), rot: s[4] })) };
 }
 
 /** The ground kept level, bare and clear of trees: the core, its stations

@@ -17,7 +17,7 @@
 export const LUT_W = 64, LUT_H = 64;
 export const LUT_ALT_MIN = -12, LUT_ALT_SPAN = 102;   // rows: alt = min + span v^2
 
-const R = 6360, RT = 6420, H0 = 0.55;                 // ground, top of the air, the site (km)
+const R = 6360, RT = 6420, H0 = 0.365;                // ground, top of the air, the site (km): SKA-Low
 const BR = [5.802e-3, 13.558e-3, 33.1e-3];
 const BM = 3.996e-3, BME = 4.44e-3, G = 0.8;
 const BO = [0.65e-3, 1.881e-3, 0.085e-3];
@@ -27,7 +27,7 @@ const GROUND_ALBEDO = 0.25;
 const VIEW_N = 24;
 const KEY = 0.24;                                     // exposure: the upper sky's linear level on display
 const FLOOR_SUN = -4.5;                               // below this Sun altitude the eye stops adapting
-const STRENGTH = 0.62;                                // the optical sky's share of the display, over the radio sky
+const STRENGTH = 0.9;                                 // the optical sky's share of the display, over the radio sky (by day the radio sky mostly fades, as the stars do)
 const SATURATION = 1.6;                               // on display: a clear sky looks bluer than a plain curve gives
 
 const DEG = Math.PI / 180;

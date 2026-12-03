@@ -24,7 +24,9 @@ const LAYERS = [
   ["planets", "Planets", true, "#eed8b2"],
   ["horizon", "Horizon", true, "rgb(150,220,175)"],
   ["land", "Landscape", true, "#c8b27a"],
+  ["atmos", "Atmosphere", true, "#8ec5ff"],
   ["chord", "All SKA-Low stations (AA4)", false, "#6f9be0"],
+  ["stnames", "Station names", true, "#ffffff"],
   ["ecliptic", "Ecliptic", true, "rgb(240,205,110)"],
   ["grid_eq", "RA / Dec grid", false, "rgb(150,175,225)"],
   ["grid_gal", "Galactic grid", false, "rgb(225,165,125)"],
@@ -364,7 +366,7 @@ function render() {
   const zoom = cam.s / 180;            // detail level: pixels per radian against a desktop's full view
   glParams = {
     cam, ob: frame.ob, dpr: dpr * glScale, stretch: SKY_STRETCH, skyGain: st.skyGain,
-    dome: onSite, ground: st.layers.horizon, bore: frame.boreEnu,
+    dome: onSite, atmos: st.layers.atmos, ground: st.layers.horizon, bore: frame.boreEnu,
     beamMode: { off: 0, dish: 1 }[st.beamMode], beamGain: 1, band: st.band, array: site.array,
     sun: frame.sun.enu, moon: frame.moon.enu, moonLin: frame.moonLin,
     land: st.layers.land && !!terrain, terrain, time: windTime(), wind: WIND, eyeH: EYE_M,
@@ -377,13 +379,13 @@ function render() {
       cam, ob: frame.ob, site: siteModels(st.layers.chord), full: st.layers.chord,
       light: { sun: frame.sun.enu, moon: frame.moon.enu, sunLin: frame.sky.sunLin.map((x) => x * frame.sunOverHills),
         ambLin: frame.sky.ambLin, moonLin: frame.moonLin, strength: frame.sky.strength,
-        cloud: (P) => gl.cloudShade(P, frame.sun.enu, glParams.time, WIND) },
+        cloud: (P) => (st.layers.atmos ? gl.cloudShade(P, frame.sun.enu, glParams.time, WIND) : 1) },
     });
   } else models?.clear();
   const centre = unproject(cam, v.w / 2, v.h / 2);
   const res = overlay.draw({
-    cam, dpr, ob: frame.ob, zoom, layers: { ...st.layers, beam: st.beamMode !== "off" }, data, skyline,
-    dome: onSite, ground: v.kind === "ground", day: frame.day, sun: frame.sun, moon: frame.moon, phase: frame.phase,
+    cam, dpr, ob: frame.ob, zoom, layers: { ...st.layers, beam: st.beamMode !== "off" }, data, skyline, stations: siteModels(st.layers.chord).stations,
+    dome: onSite, ground: v.kind === "ground", day: st.layers.atmos ? frame.day : 0, sun: frame.sun, moon: frame.moon, phase: frame.phase,
     sunObj: { type: "sun", name: "Sun", v: frame.sun.j2000 }, moonObj: { type: "moon", name: "Moon", v: frame.moon.j2000 },
     planets: frame.planets, flux: (o) => fluxAt(o, fCentre()),
     decBore: frame.decBore, boreJ2000: frame.boreJ2000, band: st.band, array: site.array,

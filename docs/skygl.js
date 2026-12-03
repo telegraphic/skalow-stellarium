@@ -296,6 +296,7 @@ uniform mat3 uToEnu;        // J2000 -> ENU
 uniform vec2 uStretch;      // texture value shown as black and as white
 uniform float uSkyGain;
 uniform float uDome;        // 1 in the ground and dome views, 0 in charts
+uniform float uAtmos;       // 1: the daylight sky and the clouds; 0: the radio sky alone over the lit ground
 uniform float uGround;      // the Horizon layer: the ground is opaque (ground, dome) or the
                             // sky below the skyline dimmed (charts); off, the sky shows through
 uniform sampler2D uHz;      // skyline: per azimuth step, altitude in 16 bits (R, G), beyond the maps (B)
@@ -578,7 +579,7 @@ float mapH(vec2 P) { return heightOf(mapTexel(P)); }
 
 // Sunlight the cumulus lets through to the ground at P (m).
 float cloudShade(vec2 P) {
-  if (uSun.z < 0.02) return 1.0;
+  if (uSun.z < 0.02 || uAtmos < 0.5) return 1.0;
   return 1.0 - 0.8 * cumulus(P / 1000.0 + uSun.xy / max(uSun.z, 0.08) * 2.0, 0.1);
 }
 
@@ -1267,7 +1268,7 @@ void main() {
     // misses it is in the sky.
     if (far < 0.5) below = false;
   }
-  if (uDome > 0.5 && (!below || uGround < 0.5) && tLand < 0.0) {
+  if (uDome > 0.5 && uAtmos > 0.5 && (!below || uGround < 0.5) && tLand < 0.0) {
     vec3 sky = skyAt(e);
     col = washed(col, sky);
     vec4 cl = cloudsAt(e, pix, sky + col * 0.3);
@@ -1356,7 +1357,8 @@ export function compileMs(gl, frag) {
 export class SkyGL {
   /** Sunlight the cumulus lets through to the ground at P (m east, north of
    *  the observer): the shader's cloudShade(), for what is drawn outside it
-   *  (the dishes).  sun: ENU unit vector; time, wind: as given to draw(). */
+   *  (the stations).  sun: ENU unit vector; time, wind: as given to draw().
+   *  With the atmosphere off the caller skips it (no clouds). */
   cloudShade(P, sun, time, wind) {
     if (sun[2] < 0.02) return 1;
     const N = this.noise;
@@ -1616,6 +1618,7 @@ export class SkyGL {
     gl.uniform2f(u.uStretch, p.stretch[0], p.stretch[1]);
     gl.uniform1f(u.uSkyGain, p.skyGain);
     gl.uniform1f(u.uDome, p.dome ? 1 : 0);
+    gl.uniform1f(u.uAtmos, p.atmos ? 1 : 0);
     gl.uniform1f(u.uGround, p.ground ? 1 : 0);
     gl.uniform3f(u.uBore, p.bore[0], p.bore[1], p.bore[2]);
     gl.uniform1i(u.uBeamMode, p.beamMode);
