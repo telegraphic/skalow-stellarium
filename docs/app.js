@@ -7,7 +7,7 @@ import { Overlay, drawPulsarBlink, setFont, COLORS } from "./overlay.js";
 import { skyModel } from "./atmos.js";
 import { Models } from "./models.js";
 import { EYE_M, SITE_BOX, siteModels } from "./layout.js";
-import { loadSats, SatSky, STALE_DAYS } from "./sats.js";
+import { loadSats, SatSky, STALE_DAYS, SAT_GROUPS } from "./sats.js";
 
 const $ = (id) => document.getElementById(id);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -32,7 +32,7 @@ const LAYERS = [
   ["pulsars", "Pulsars", false, "#7fdfff", "catalogues"],
   ["planets", "Planets", true, "#eed8b2", "catalogues"],
   ["sunmoon", "Sun and Moon", true, "#ffe08a", "catalogues"],
-  ["sats", "Satellites", false, "#9fe7c4", "catalogues"],
+  ...Object.entries(SAT_GROUPS).map(([g, [label, color]]) => [`sat_${g}`, label, false, color, "satellites"]),
 ];
 const RELEASES = ["aastar_mod", "aastar", "aa4"];      // layout.js siteModels
 const SPEEDS = [1, 60, 600, 3600, 21600];
@@ -277,8 +277,9 @@ function computeFrame() {
   const day = smooth(-12, 4, sunAlt), moonUp = smooth(-2, 6, A.altaz(moon.enu)[1]);
   const moonLin = MOON_LIGHT.map((x) => x * phase.illuminated * moonUp * (1 - day));
   const sunOverHills = smooth(-0.4, 0.4, sunAlt - skyline(A.altaz(sun.enu)[0]));
-  const sats = st.layers.sats && satSky ? satSky.at(st.t, ob, sun.j2000) : [];
-  const satTrail = st.selected?.type === "sat" && satSky ? satSky.track(st.selected.norad, st.t, ob, sun.j2000) : null;
+  const satsOn = new Set(Object.keys(SAT_GROUPS).filter((g) => st.layers[`sat_${g}`]));
+  const sats = satsOn.size && satSky ? satSky.at(st.t, ob, sun.j2000).filter((q) => satsOn.has(q.group)) : [];
+  const satTrail = st.selected?.type === "sat" && satsOn.has(st.selected.group) ? satSky.track(st.selected.norad, st.t, ob, sun.j2000) : null;
   if (st.selected?.type === "sat") {                     // it moves: the marker follows
     const s = sats.find((q) => q.norad === st.selected.norad);
     if (s) st.selected.v = s.j2000;
@@ -540,13 +541,11 @@ function panels() {
   $("t-lst").textContent = `LST ${hms(ob.last)} · Sun ${fmt(f.sunAlt, 0)}° · Moon ${Math.round(f.phase.illuminated * 100)}%`;
   if (document.activeElement !== $("t-input")) $("t-input").value = new Date(st.t).toISOString().slice(0, 19);
   inBeam();
-  $("sats-note").textContent = !satSky ? " (no data)" : satSky.usable(st.t) ? "" : ` (orbits good ±${STALE_DAYS} d of ${satSky.fetched.slice(0, 10)})`;
+  $("sats-note").textContent = !satSky ? "no data" : satSky.usable(st.t) ? "" : `orbits good ±${STALE_DAYS} d of ${satSky.fetched.slice(0, 10)}`;
   if (st.selected) card(st.selected);
 }
 
 const fCentre = () => Math.sqrt(st.band[0] * st.band[1]);
-
-const SAT_CLASS = { rfi137: "137 MHz downlink", station: "crewed station", bright: "bright", constellation: "Starlink / OneWeb" };
 
 function tagFor(o) {
   return { "3crr": ["3C", "t-src"], pulsar: ["PSR", "t-psr"], frb: ["FRB", "t-frb"], dump: ["dump", "t-dump"],
@@ -722,14 +721,12 @@ function card(o) {
     rows.push(["Distance", `${fmt(o.au, 3)} au · light ${fmt((o.au * 499.005) / 60, 1)} min`]);
   }
   if (o.type === "sat") {
-    kind = `Satellite · ${SAT_CLASS[o.cls]}`;
+    kind = `Satellite · ${SAT_GROUPS[o.group][0]}`;
     rows.push(["NORAD id", o.norad]);
     if (sat) rows.push(["Range", `${fmt(sat.rangeKm, 0)} km`], ["Sunlit", sat.lit ? "yes" : "no, in Earth's shadow"]);
     else rows.push(["Now", "below the horizon"]);
     const age = Math.abs(st.t - o.epochMs) / 36e5;
     rows.push(["Orbit", `CelesTrak's, ${age < 48 ? `${fmt(age, 0)} h` : `${fmt(age / 24, 1)} days`} ${st.t > o.epochMs ? "before" : "after"} this time`]);
-    if (o.cls === "rfi137") note = "Transmits at 137 MHz, inside the SKA-Low band.";
-    if (o.cls === "constellation") note = "Starlink satellites leak unintended emission at 110–188 MHz, seen by SKA-Low's prototype stations.";
   }
   rows.push(["RA, Dec (J2000)", `${hms(ra)}, ${decStr}`]);
   rows.push(["Alt, az now", `${fmt(alt, 1)}°, ${fmt(az, 1)}°`]);
@@ -857,7 +854,7 @@ function wireControls() {
   for (const [k, label, , color, where] of LAYERS) {
     const box = $(where);
     const l = document.createElement("label");
-    l.innerHTML = `<input type="checkbox" data-layer="${k}"><span class="sw" style="background:${color}"></span>${label}${k === "sats" ? '<span id="sats-note" class="lay-note"></span>' : ""}`;
+    l.innerHTML = `<input type="checkbox" data-layer="${k}"><span class="sw" style="background:${color}"></span>${label}`;
     const cb = l.querySelector("input");
     cb.checked = st.layers[k];
     cb.onchange = () => { st.layers[k] = cb.checked; dirty = true; };
@@ -1044,9 +1041,9 @@ function writeHash() {
 const STEPS = [
   ["The sky above SKA-Low", "You are standing on a 10 m mast at the centre of SKA-Low, at Inyarrimanha Ilgari Bundara, the CSIRO Murchison Radio-astronomy Observatory in Western Australia. Drag to look around, and scroll to zoom. Each station around you has 256 antennas on a steel ground plane. Under Array release, choose which stations to show: AA* (Mod), AA* or AA4. The terrain is real, but the scrub, the wildflowers and the clouds are made up."],
   ["The radio sky", "The colours in the sky show the radio sky at 408 MHz. The bright band is the Milky Way, which gives out most of the radio emission. The Radio sky slider makes it brighter or fainter. To see the radio sky on its own, turn off Landscape."],
-  ["Catalogues", "The Catalogues section marks radio sources from GLEAM-X and 3CRR, supernova remnants, pulsars, the planets, the Sun and the Moon, and satellites. Select any object to see its details, or search for it by name. Pulsars flash at their own period, and the fastest show as a steady glow."],
+  ["Catalogues", "The Catalogues section marks radio sources from GLEAM-X and 3CRR, supernova remnants, pulsars, the planets, and the Sun and the Moon. Select any object to see its details, or search for it by name. Pulsars flash at their own period, and the fastest show as a steady glow."],
   ["The station beam", "The ring shows where one station's beam has half its peak sensitivity. Its size depends on the observing frequency, which you set with the Frequency slider: at 150 MHz the beam is about 3° across. You can hold the beam at a fixed azimuth and altitude and let the sky drift through it. Or you can give an RA and Dec, or a Galactic l and b, and the beam will track that point as the sky turns. In the beam now lists what lies inside the ring."],
-  ["Satellites", "Satellites can interfere with radio observations. Starlink satellites leak radio emission between 110 and 188 MHz, and ORBCOMM and Meteor-M satellites transmit at 137 MHz. Their orbits come from a snapshot of CelesTrak's data, so their positions are reliable only for about two weeks either side of it. A satellite in Earth's shadow is drawn dim."],
+  ["Satellites", "The Satellites section shows Starlink, OneWeb, ORBCOMM and Meteor-M satellites, the crewed space stations and the brightest satellites. Select a satellite to see its details and its path across the sky, ten minutes back and ten minutes ahead. The orbits come from a snapshot of CelesTrak's data, so the positions are reliable only for about two weeks either side of it. A satellite in Earth's shadow is drawn fainter."],
   ["Radio sees in daylight", "During the day the stars fade, but the radio sky does not. Radio waves pass through the daylit atmosphere, and through clouds too. The Sun is still a very bright radio source. Use the time controls to watch a day go by."],
 ];
 function wireExplain() {

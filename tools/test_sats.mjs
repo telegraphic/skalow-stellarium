@@ -21,8 +21,8 @@ const sats = loadSats(snap);
 const ms = Date.parse(snap.fetched), jd = ms / 864e5 + 2440587.5;
 const ob = A.observer(ms, site), sun = A.sun(ob);
 
-// The ISS, the first Meteor-M and the first Starlink or OneWeb in the snapshot.
-const pick = [25544, sats.find((s) => s.name.startsWith("METEOR")).norad, sats.find((s) => s.cls === "constellation").norad];
+// The ISS, the first Meteor-M and the first Starlink in the snapshot.
+const pick = [25544, sats.find((s) => s.name.startsWith("METEOR")).norad, sats.find((s) => s.group === "starlink").norad];
 let failed = 0;
 for (const id of pick) {
   const s = sats.find((q) => q.norad === id);

@@ -4,6 +4,17 @@
 import { json2satrec, sgp4, gstime, eciToEcf, ecfToLookAngles } from "./vendor/satellite.js";
 import { DEG, apply, enuFromAltaz, dot } from "./astro.js";
 
+/** The page's satellite groups (make_sats.py's), each its own layer
+ *  (sat_<group>): [label, colour, labelled on the sky]. */
+export const SAT_GROUPS = {
+  starlink: ["Starlink", "#9fe7c4", false],
+  oneweb: ["OneWeb", "#8fc8ff", false],
+  orbcomm: ["ORBCOMM", "#ffa08f", true],
+  meteor: ["Meteor-M", "#ffc98f", true],
+  stations: ["Space stations", "#ffffff", true],
+  bright: ["Bright satellites", "#d9f2e6", true],
+};
+
 export const STALE_DAYS = 14;            // orbits older (or newer) than this are not drawn
 const R_EARTH_KM = 6378.137;
 const CULL_MS = 2000;                    // wall time between full passes
@@ -11,13 +22,13 @@ const CULL_SIM_MS = 60000;               // or sim time: a rising satellite is d
 const CULL_ALT_DEG = -2;
 const TRAIL_MIN = 10, TRAIL_STEP_S = 15;     // a selected satellite's trail: ±10 min, a point every 15 s                 // kept by a full pass: just below the horizon, to rise in
 
-/** The snapshot's rows as records: { name, norad, cls, epochMs, rec }. */
+/** The snapshot's rows as records: { name, norad, group, epochMs, rec }. */
 export function loadSats(json) {
   const c = Object.fromEntries(json.cols.map((k, i) => [k, i]));
   return json.sats.map((r) => {
     const omm = Object.fromEntries(json.cols.map((k, i) => [k, r[i]]));
     omm.NORAD_CAT_ID = r[c.norad];
-    return { name: r[c.name], norad: r[c.norad], cls: r[c.class], epochMs: Date.parse(`${r[c.EPOCH]}Z`), rec: json2satrec(omm) };
+    return { name: r[c.name], norad: r[c.norad], group: r[c.group], epochMs: Date.parse(`${r[c.EPOCH]}Z`), rec: json2satrec(omm) };
   });
 }
 
@@ -35,7 +46,7 @@ export function place(s, ms, ob, sunJ2000, gd = siteGd(ob.site), gmst = gstime(n
   // Earth's shadow as a cylinder; TEME is close enough to J2000 for this.
   const r = [p.x, p.y, p.z], along = dot(r, sunJ2000);
   const lit = along > 0 || Math.hypot(...r.map((x, k) => x - along * sunJ2000[k])) > R_EARTH_KM;
-  return { name: s.name, norad: s.norad, cls: s.cls, epochMs: s.epochMs, alt, az, rangeKm: look.rangeSat, lit,
+  return { name: s.name, norad: s.norad, group: s.group, epochMs: s.epochMs, alt, az, rangeKm: look.rangeSat, lit,
     j2000: apply(ob.fromEnu, enuFromAltaz(az, alt)) };
 }
 
@@ -74,7 +85,7 @@ export class SatSky {
     const out = [];
     for (const s of this.near) {
       const q = place(s, ms, ob, sunJ2000, gd, gmst);
-      if (q && q.alt > 0) out.push({ ...q, obj: { type: "sat", name: q.name, v: q.j2000, norad: q.norad, cls: q.cls, epochMs: q.epochMs } });
+      if (q && q.alt > 0) out.push({ ...q, obj: { type: "sat", name: q.name, v: q.j2000, norad: q.norad, group: q.group, epochMs: q.epochMs } });
     }
     return out;
   }

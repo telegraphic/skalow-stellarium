@@ -114,7 +114,6 @@
     .tag { display: inline-block; font-size: 10px; padding: 0 4px; margin-right: 5px; border: 1px solid currentColor; vertical-align: 1px; letter-spacing: 0.04em; }
     .t-src { color: #ffb46e; } .t-psr { color: var(--pulsar); }
     .t-dump { color: var(--dump); } .t-sun { color: #ffe08a; } .t-moon { color: #e9e6dc; } .t-star { color: #c9d3ea; } .t-planet { color: #eed8b2; } .t-gleamx { color: #b9a7ff; } .t-snr { color: #b6e58a; } .t-frb { color: #e2c4d4; } .t-sat { color: #9fe7c4; }
-    .lay-note { color: var(--muted); font-size: 11px; margin-left: 3px; }
     .note { color: var(--muted); font-size: 12px; margin-top: 6px; }
     .empty { color: var(--faint); font-size: 12px; }
     footer { display: flex; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
@@ -226,6 +225,11 @@
       <h2>Catalogues</h2>
       <div class="layers" id="catalogues"></div>
       <div class="fade"><span>Radio sky</span><input type="range" id="sky-gain" min="0" max="100" aria-label="Radio sky brightness" /></div>
+    </section>
+
+    <section aria-label="Satellites">
+      <h2>Satellites <small id="sats-note"></small></h2>
+      <div class="layers" id="satellites"></div>
     </section>
 
     <section aria-label="Station beam">

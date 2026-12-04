@@ -16,13 +16,10 @@ script:
   (each group is limited on its own), and writes docs/sats.json only
   when every group is in hand; run it again later for the rest.
 
-Each satellite gets one class, the first that matches in GROUPS order:
-  rfi137         transmits at 137 MHz, in the SKA-Low band
-                 (ORBCOMM; Meteor-M from the weather group)
-  station        crewed stations
-  bright         the brightest satellites (CelesTrak's "visual")
-  constellation  Starlink and OneWeb
-Stdlib only.
+Each satellite gets one group (the page's layer), the first that matches
+in GROUPS order: orbcomm, meteor (Meteor-M, from CelesTrak's weather
+group), stations (crewed), bright (CelesTrak's "visual"), starlink,
+oneweb.  Stdlib only.
 """
 
 import argparse
@@ -37,18 +34,18 @@ import urllib.request
 from pathlib import Path
 
 URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP={}&FORMAT=csv"
-# (group, class, name filter or None), in class precedence order.
+# (CelesTrak group, the page's group, name filter or None), in precedence order.
 GROUPS = [
-    ("orbcomm", "rfi137", None),
-    ("weather", "rfi137", re.compile(r"^METEOR")),   # LRPT at 137 MHz; NOAA 15/18/19 (APT) retired in 2025
-    ("stations", "station", None),
+    ("orbcomm", "orbcomm", None),
+    ("weather", "meteor", re.compile(r"^METEOR")),
+    ("stations", "stations", None),
     ("visual", "bright", None),
-    ("starlink", "constellation", None),
-    ("oneweb", "constellation", None),
+    ("starlink", "starlink", None),
+    ("oneweb", "oneweb", None),
 ]
 MIN_GAP = datetime.timedelta(hours=2)
 CACHE = Path(__file__).parent / "sats_cache"
-# The OMM fields SGP4 needs, in the order written per row after name, id, class.
+# The OMM fields SGP4 needs, in the order written per row after name, id, group.
 FIELDS = ["EPOCH", "MEAN_MOTION", "ECCENTRICITY", "INCLINATION", "RA_OF_ASC_NODE",
           "ARG_OF_PERICENTER", "MEAN_ANOMALY", "BSTAR", "MEAN_MOTION_DOT", "MEAN_MOTION_DDOT"]
 
@@ -111,7 +108,7 @@ def main():
         "fetched": min(at for _, at in got.values()).isoformat(timespec="seconds"),   # the oldest group's
         "source": "CelesTrak GP data (OMM), https://celestrak.org/",
         "counts": counts,
-        "cols": ["name", "norad", "class"] + FIELDS,
+        "cols": ["name", "norad", "group"] + FIELDS,
         "sats": rows,
     }, separators=(",", ":")))
     print(f"wrote {a.out}: {len(rows)} satellites", file=sys.stderr)

@@ -7,6 +7,7 @@ import {
 } from "./astro.js";
 import { project, copies, maxJump } from "./proj.js";
 import { EYE_M } from "./layout.js";
+import { SAT_GROUPS } from "./sats.js";
 
 const GAL_TO_ICRS = transpose(ICRS_TO_GAL);
 const SIDEREAL_DEG_PER_HOUR = 15.0410686;
@@ -36,7 +37,6 @@ export const COLORS = {
 };
 
 // Each planet's marker: its colour and radius (px), roughly by brightness.
-const SAT_COLOR = { rfi137: "#ff8f8f", station: "#ffffff", bright: "#d9f2e6", constellation: "#9fe7c4" };
 const PLANET_STYLE = {
   Mercury: ["#c4beb4", 2.6], Venus: ["#f6ecca", 4.2], Mars: ["#ec7c55", 3.3], Jupiter: ["#eed8b2", 4.0],
   Saturn: ["#e8d290", 3.4], Uranus: ["#a4e6e8", 2.6], Neptune: ["#86adff", 2.4],
@@ -137,7 +137,7 @@ export class Overlay {
     if (L.frbs) this.frbs();
     if (L.dumps) this.dumps();
     if (L.planets) this.planets();
-    if (L.sats && S.sats) this.sats();
+    if (S.sats?.length || S.satTrail) this.sats();
     if (L.sunmoon) this.sunMoon();
     if (L.beam || L.strip) this.beamOutline();
     if (S.selected) this.selection(S.selected);
@@ -408,12 +408,12 @@ export class Overlay {
 
   // Satellites: a dot in the class's colour with a dark edge, fainter in
   // Earth's shadow; not faded by daylight (radio does not care); labels only
-  // for the few that are not Starlink or OneWeb.  The selected one's trail:
+  // for the groups SAT_GROUPS marks (not Starlink or OneWeb).  The selected one's trail:
   // dashed where it has been, solid where it is going, a dot each minute.
   sats() {
     const { ctx } = this, S = this.S, sel = S.selected?.type === "sat" ? S.selected.norad : null;
     if (sel != null && S.satTrail) {
-      const q = S.sats.find((s) => s.norad === sel), color = SAT_COLOR[q?.cls ?? "constellation"];
+      const color = SAT_GROUPS[S.selected.group][1];
       this.line(S.satTrail.past, color.replace(/^#(..)(..)(..)$/, (m, r, g, b) => `rgba(${parseInt(r, 16)},${parseInt(g, 16)},${parseInt(b, 16)},0.45)`), 1.2, [4, 4]);
       this.line(S.satTrail.next, color, 1.6);
       ctx.fillStyle = color;
@@ -421,14 +421,14 @@ export class Overlay {
     }
     ctx.lineWidth = 1; ctx.strokeStyle = "rgba(4,0,52,0.8)";
     for (const q of S.sats) {
-      const color = SAT_COLOR[q.cls], named = q.cls !== "constellation";
+      const [, color, named] = SAT_GROUPS[q.group];
       this.at(q.j2000, (x, y) => {
         ctx.globalAlpha = q.lit ? 1 : 0.55;
         ctx.fillStyle = color;
         ctx.beginPath(); ctx.arc(x, y, named ? 3 : 2.3, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
         ctx.globalAlpha = 1;
         this.hit(x, y, 5, q.obj);
-        if (named && S.layers.labels) this.labels.add(q.name, x, y, { prio: q.cls === "rfi137" ? 60 : 45, color, gap: 5 });
+        if (named && S.layers.labels) this.labels.add(q.name, x, y, { prio: 50, color, gap: 5 });
       });
     }
   }
