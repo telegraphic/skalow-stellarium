@@ -23,7 +23,6 @@ export const COLORS = {
   source: "rgba(255,180,110,0.80)",
   gleamx: "rgba(185,167,255,0.75)",
   snr: "rgba(182,229,138,0.70)",
-  calibrator: "#ffd479",
   pulsar: "#7fdfff",
   frb: "#e2c4d4",
   dump: "#ff86d8",
@@ -37,6 +36,7 @@ export const COLORS = {
 };
 
 // Each planet's marker: its colour and radius (px), roughly by brightness.
+const SAT_COLOR = { rfi137: "#ff8f8f", station: "#ffffff", bright: "#d9f2e6", constellation: "#9fe7c4" };
 const PLANET_STYLE = {
   Mercury: ["#c4beb4", 2.6], Venus: ["#f6ecca", 4.2], Mars: ["#ec7c55", 3.3], Jupiter: ["#eed8b2", 4.0],
   Saturn: ["#e8d290", 3.4], Uranus: ["#a4e6e8", 2.6], Neptune: ["#86adff", 2.4],
@@ -133,11 +133,11 @@ export class Overlay {
     if (L.snrs) this.snrs();
     if (L.gleamx) this.gleamx();
     if (L.sources) this.sources3c();
-    if (L.calib) this.calibrators();
     if (L.pulsars) this.pulsars();
     if (L.frbs) this.frbs();
     if (L.dumps) this.dumps();
     if (L.planets) this.planets();
+    if (L.sats && S.sats) this.sats();
     if (L.sunmoon) this.sunMoon();
     if (L.beam || L.strip) this.beamOutline();
     if (S.selected) this.selection(S.selected);
@@ -295,14 +295,14 @@ export class Overlay {
   pointSources(list, stroke, labelColor, prio) {
     const { ctx } = this, S = this.S, z = S.zoom;
     for (const s of list) {
-      const f = S.flux(s.obj) ?? 0;
-      if (f * z * z < 8) continue;
+      const f = S.flux(s.obj) ?? 0, added = s.obj.added;   // added: drawn at any zoom (Cyg A, Sgr A*)
+      if (!added && f * z * z < 8) continue;
       this.at(s.v, (x, y) => {
-        const r = Math.max(1.6, 2 + 1.3 * Math.log10(f / 10));
+        const r = f > 0 ? Math.max(1.6, 2 + 1.3 * Math.log10(f / 10)) : 3;
         ctx.strokeStyle = stroke; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.stroke();
         this.hit(x, y, r + 2, s.obj);
-        if (S.layers.labels && f * z * z > 45) this.labels.add(s.name, x, y, { prio: prio + Math.log10(f), color: labelColor, font: "10px var(--font)" });
+        if (S.layers.labels && (added || f * z * z > 45)) this.labels.add(s.name, x, y, { prio: added ? 90 : prio + Math.log10(f), color: labelColor, font: added ? "600 11px var(--font)" : "10px var(--font)" });
       });
     }
   }
@@ -330,25 +330,8 @@ export class Overlay {
       this.at(s.v, (x, y) => {
         if (rPx < 3) { ctx.strokeStyle = COLORS.snr; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, 3, 0, 2 * Math.PI); ctx.stroke(); }
         this.hit(x, y, Math.max(rPx, 6), s.obj);
-        if (S.layers.labels && !s.atCalibrator && (f * z * z > 60 || rPx > 25))
+        if (S.layers.labels && !(s.in3c && S.layers.sources) && (f * z * z > 60 || rPx > 25))
           this.labels.add(s.name, x, y, { prio: 8 + Math.log10(Math.max(f, 1)), color: "rgba(196,235,160,0.85)", font: "10px var(--font)", center: rPx > 12 });
-      });
-    }
-  }
-
-  calibrators() {
-    const { ctx } = this, S = this.S;
-    for (const s of S.data.calibrators) {
-      this.at(s.v, (x, y) => {
-        ctx.strokeStyle = COLORS.calibrator; ctx.lineWidth = 1.4;
-        ctx.beginPath(); ctx.arc(x, y, 6, 0, 2 * Math.PI);
-        for (const [a, b] of [[8, 12]]) {
-          ctx.moveTo(x + a, y); ctx.lineTo(x + b, y); ctx.moveTo(x - a, y); ctx.lineTo(x - b, y);
-          ctx.moveTo(x, y + a); ctx.lineTo(x, y + b); ctx.moveTo(x, y - a); ctx.lineTo(x, y - b);
-        }
-        ctx.stroke();
-        this.hit(x, y, 10, s.obj);
-        if (S.layers.labels) this.labels.add(s.name, x, y, { prio: 100, color: COLORS.calibrator, font: "600 12px var(--font)", gap: 13 });
       });
     }
   }
@@ -419,6 +402,23 @@ export class Overlay {
         ctx.globalAlpha = 1;
         this.hit(x, y, r + 3, p.obj);
         if (S.layers.labels) this.labels.add(p.name, x, y, { prio: 92, color, font: "600 11px var(--font)", gap: r + 5 });
+      });
+    }
+  }
+
+  // Satellites: a dot in the class's colour, dim in Earth's shadow; labels
+  // only for the few that are not Starlink or OneWeb.
+  sats() {
+    const { ctx } = this, S = this.S, fade = S.dome ? 1 - 0.5 * S.day : 1;
+    for (const q of S.sats) {
+      const color = SAT_COLOR[q.cls], named = q.cls !== "constellation";
+      this.at(q.j2000, (x, y) => {
+        ctx.globalAlpha = fade * (q.lit ? 1 : 0.35);
+        ctx.fillStyle = color;
+        ctx.beginPath(); ctx.arc(x, y, named ? 2.6 : 1.8, 0, 2 * Math.PI); ctx.fill();
+        ctx.globalAlpha = 1;
+        this.hit(x, y, 5, q.obj);
+        if (named && S.layers.labels) this.labels.add(q.name, x, y, { prio: q.cls === "rfi137" ? 60 : 45, color, gap: 5 });
       });
     }
   }

@@ -4,7 +4,11 @@
 > moved to the SKA-Low site at Inyarrimanha Ilgari Bundara: the SKA-Low
 > array centre (from ska-ost-array-config), its core stations, one
 > station's beam (HPBW about 462.5 / f(MHz) degrees, 50–350 MHz), the
-> Murchison's terrain and mulga scrub, and light SKAO branding. The rest
+> Murchison's terrain and mulga scrub, and light SKAO branding. The
+> stations shown follow an array release (AA* (Mod), AA* or AA4) from
+> ska-ost-array-config 5.0.0, and the beam's size follows the observing
+> frequency (`f=` in the link). The link keeps the release as `aa=`
+> (`aastar_mod`, `aa4`; AA* when absent). The rest
 > of this README is the original's and still describes CHORD at DRAO in
 > places.
 
@@ -40,6 +44,9 @@ choice (Tau A, Cyg A or a declination), not read from the dishes.
 | `docs/overlay.js` | Lines, markers, labels, pulsar blinking | by hand |
 | `docs/site.json` | Site, array, pointings, calibrators, baseband dumps | **by hand** |
 | `docs/catalog.json` | 3CRR, bright GLEAM-X sources, Galactic SNRs, ATNF pulsars, stars, constellations | `tools/build_catalog.py` |
+| `docs/sats.js` | Satellites: SGP4 from the snapshot to alt/az at the site, culled to what is near the sky | by hand |
+| `docs/sats.json` | Satellite orbits from CelesTrak (OMM): Starlink, OneWeb, ORBCOMM, Meteor-M, crewed stations, the brightest | `tools/make_sats.py`, **run by hand** |
+| `docs/vendor/satellite.js` | satellite.js 6.0.2 (SGP4, MIT), one module, vendored unchanged | jsDelivr's `+esm` bundle |
 | `docs/frbs.json` | Fast radio bursts: the second CHIME/FRB catalogue's one-off bursts and repeating sources | `tools/make_frbs.py` |
 | `docs/sky.png`, `docs/sky.json` | 408 MHz sky, 2048 × 1024, ICRS plate carrée | `tools/make_sky.py` |
 | `docs/horizon.json` | Terrain skyline every 0.5° of azimuth (optional: flat without it) | `tools/make_horizon.py` |
@@ -77,6 +84,20 @@ To look at a change before pushing, serve `docs/` locally
     size; their 1 GHz flux and index give the flux in the band.
   The page scales each source's flux to the band's centre with its index.
   VizieR's servers come and go: the script tries CDS, then CfA.
+- `tools/make_sats.py`: snapshots satellite orbits from CelesTrak into
+  `docs/sats.json`; commit and push it to update the page. Run by hand
+  only: nothing automated connects to CelesTrak, and the page never does.
+  CelesTrak takes new data every 2 hours, answers a repeat download
+  within that time with HTTP 403, and firewalls an IP after 50 errors in
+  2 hours; so the script keeps each group's download in
+  `tools/sats_cache/` (git-ignored), reuses any under 2 hours old, asks
+  for each other group once (at most 6 requests a run) and writes
+  `docs/sats.json` only once all six are in hand. After a refusal, run it
+  again when CelesTrak's message says the wait is over. The page draws a satellite only within 14 days of its orbit's
+  epoch. Stdlib only.
+- `tools/test_sats.mjs`: checks `docs/sats.js` against SatChecker
+  (https://satchecker.cps.iau.org) for the ISS, a Meteor-M and a Starlink at
+  the snapshot's time; 0.2° tolerance. Calls SatChecker, not CelesTrak.
 - `tools/make_frbs.py`: downloads the second CHIME/FRB catalogue's CSV and
   writes `docs/frbs.json`: the one-off bursts, and one entry per repeating
   source at its best-localised burst. Stdlib only.

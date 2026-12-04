@@ -234,7 +234,7 @@ export class Models {
 
   /** The stations (layout.js siteModels): their antennas and ground
    *  planes, one mesh each shared by all, and the low plants between them;
-   *  again when the full array's stations come or go.  Each with where to take its cloud shade. */
+   *  again when the array release changes.  Each with where to take its cloud shade. */
   siteMeshes(site, full) {
     if (this.site?.full === full) return this.site;
     this.station ||= { solid: this.upload(stationMesh()), disc: this.upload(groundPlane()) };

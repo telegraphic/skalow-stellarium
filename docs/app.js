@@ -7,32 +7,34 @@ import { Overlay, drawPulsarBlink, setFont, COLORS } from "./overlay.js";
 import { skyModel } from "./atmos.js";
 import { Models } from "./models.js";
 import { EYE_M, SITE_BOX, siteModels } from "./layout.js";
+import { loadSats, SatSky, STALE_DAYS } from "./sats.js";
 
 const $ = (id) => document.getElementById(id);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const fmt = (x, d = 1) => (x == null ? "–" : (Math.abs(x) < 0.5 * 10 ** -d ? 0 : Number(x)).toFixed(d));
 
+// [key, label, on by default, swatch colour, panel section: the Layers grid or the Catalogues one]
 const LAYERS = [
-  ["stars", "Stars", true, "#e8ecff"],
-  ["constellations", "Constellations", true, "rgba(150,170,215,0.7)"],
-  ["calib", "Calibrators", true, "#ffd479"],
-  ["sources", "3CRR sources", true, "#ffb46e"],
-  ["gleamx", "GLEAM-X sources", true, "#b9a7ff"],
-  ["snrs", "Supernova remnants", true, "#b6e58a"],
-  ["pulsars", "Pulsars", true, "#7fdfff"],
-  ["sunmoon", "Sun and Moon", true, "#ffe08a"],
-  ["planets", "Planets", true, "#eed8b2"],
-  ["horizon", "Horizon", true, "rgb(150,220,175)"],
-  ["land", "Landscape", true, "#c8b27a"],
-  ["atmos", "Atmosphere", true, "#8ec5ff"],
-  ["chord", "All SKA-Low stations (AA4)", false, "#6f9be0"],
-  ["stnames", "Station names", true, "#ffffff"],
-  ["ecliptic", "Ecliptic", true, "rgb(240,205,110)"],
-  ["grid_eq", "RA / Dec grid", false, "rgb(150,175,225)"],
-  ["grid_gal", "Galactic grid", false, "rgb(225,165,125)"],
-  ["grid_altaz", "Alt-az grid", false, "rgb(130,205,165)"],
-  ["labels", "Labels", true, "#c9d3ea"],
+  ["stars", "Stars", true, "#e8ecff", "layers"],
+  ["constellations", "Constellations", false, "rgba(150,170,215,0.7)", "layers"],
+  ["ecliptic", "Ecliptic", true, "rgb(240,205,110)", "layers"],
+  ["horizon", "Horizon", true, "rgb(150,220,175)", "layers"],
+  ["land", "Landscape", true, "#c8b27a", "layers"],
+  ["atmos", "Atmosphere", true, "#8ec5ff", "layers"],
+  ["stnames", "Station names", true, "#ffffff", "layers"],
+  ["labels", "Labels", true, "#c9d3ea", "layers"],
+  ["grid_eq", "RA / Dec grid", false, "rgb(150,175,225)", "layers"],
+  ["grid_gal", "Galactic grid", false, "rgb(225,165,125)", "layers"],
+  ["grid_altaz", "Alt-az grid", false, "rgb(130,205,165)", "layers"],
+  ["gleamx", "GLEAM-X", false, "#b9a7ff", "catalogues"],
+  ["sources", "3CRR", true, "#ffb46e", "catalogues"],
+  ["snrs", "Supernova remnants", true, "#b6e58a", "catalogues"],
+  ["pulsars", "Pulsars", true, "#7fdfff", "catalogues"],
+  ["planets", "Planets", true, "#eed8b2", "catalogues"],
+  ["sunmoon", "Sun and Moon", true, "#ffe08a", "catalogues"],
+  ["sats", "Satellites", true, "#9fe7c4", "catalogues"],
 ];
+const RELEASES = ["aastar_mod", "aastar", "aa4"];      // layout.js siteModels
 const SPEEDS = [1, 60, 600, 3600, 21600];
 const SKY_STRETCH = [0.06, 0.86];       // sky.png values shown as black and as white
 const PANEL_W = 336;
@@ -51,12 +53,12 @@ const st = {
   live: true, t: Date.now(), playing: true, speed: 1,
   beam: null,                            // where the stations point: { frame: altaz (fixed; the sky drifts through) | radec | gal (tracking), c: [lon, lat] deg }
   view: { kind: "ground", proj: MOLL, frame: "eq", az0: 180, alt0: null, lon0: 0, zoom: null, pan: [0, 0], w: 0, h: 0 },
-  band: [150, 150], beamMode: "dish", skyGain: 0.85,
+  band: [150, 150], beamMode: "dish", skyGain: 0.85, release: "aastar",
   layers: Object.fromEntries(LAYERS.map(([k, , on]) => [k, on])),
   selected: null,
 };
 
-let site, cat, frbCat, skyMeta, horizon, gl, models, overlay, data, cam, frame, glParams, dpr = 1;
+let site, cat, frbCat, satSky, skyMeta, horizon, gl, models, overlay, data, cam, frame, glParams, dpr = 1;
 let glScale = 1, scaleAt = 0, scaleHold = 0, scaleOk = 0, windOn = false, windSkip = false, windDts = [], windStalls = 0;   // the sky canvas's resolution while the wind blows (see govern)
 let dirty = true, lastDraw = 0, lastWind = 0, lastPanels = 0, lastHash = 0, hits = [], blink = [];
 const nameIndex = new Map();             // search names -> objects
@@ -71,8 +73,11 @@ async function load() {
   // The skyline is optional: without it the horizon is flat.
   const flat = { alt_deg: new Array(720).fill(0), dist_km: new Array(720).fill(0), step_deg: 0.5, flat: true };
   // The fast radio bursts are optional too: without them the layer is empty.
-  [site, cat, skyMeta, horizon, frbCat] = await Promise.all([get("site.json"), get("catalog.json"), get("sky.json"),
-    get("horizon.json").catch(() => flat), null, imgLoaded]);
+  // The satellites too (tools/make_sats.py writes sats.json): without them the layer is empty.
+  let satCat;
+  [site, cat, skyMeta, horizon, frbCat, satCat] = await Promise.all([get("site.json"), get("catalog.json"), get("sky.json"),
+    get("horizon.json").catch(() => flat), null, get("sats.json").catch(() => null), imgLoaded]);
+  satSky = satCat ? new SatSky(loadSats(satCat), satCat.fetched) : null;
   return img;
 }
 
@@ -85,19 +90,26 @@ function skyline(az) {
 function buildData() {
   const hl = new Set(site.highlight_pulsars);
   const rows = (t) => t.rows.map((r) => Object.fromEntries(t.cols.map((c, i) => [c, r[i]])));
-  const calibrators = site.calibrators.map((c) => ({ ...c, v: A.vec(c.ra, c.dec) }));
-  const calNames = new Set(calibrators.flatMap((c) => [c.name, c.alias]));
-  calibrators.forEach((c) => (c.obj = { type: "calibrator", ...c }));
-  const sources3c = rows(cat.sources_3crr).filter((s) => !calNames.has(s.name)).map((s) => {
-    const o = { type: "3crr", name: s.name, ra: s.ra, dec: s.dec, s178: s.s178_jy, z: s.z, alpha: s.alpha, fr: s.fr, v: A.vec(s.ra, s.dec) };
+  const common = Object.fromEntries(site.calibrators.filter((c) => c.alias).map((c) => [c.alias, c.name]));   // 3C 405 -> Cyg A
+  const sources3c = rows(cat.sources_3crr).map((s) => {
+    const o = { type: "3crr", name: common[s.name] ?? s.name, c3: s.name, ra: s.ra, dec: s.dec, s178: s.s178_jy, z: s.z, alpha: s.alpha, fr: s.fr, v: A.vec(s.ra, s.dec) };
     return { ...o, obj: o };
   });
+  // Two of site.json's calibrators are in no catalogue here (this 3CRR list
+  // lacks Cyg A; Sgr A* is in none), so the 3CRR layer draws them too.
+  // Cyg A: Baars et al. (1977)'s spectrum, log S = 4.695 + 0.085 log f - 0.178 (log f)^2,
+  // at 178 MHz (9660 Jy) and its slope there.  Sgr A*: no flux.
+  const ADDED = { "Cyg A": { s178: 9660, alpha: 0.72 }, "Sgr A*": {} };
+  for (const c of site.calibrators.filter((q) => ADDED[q.name])) {
+    const o = { type: "3crr", name: c.name, c3: c.alias ?? c.name, ra: c.ra, dec: c.dec, ...ADDED[c.name], kind: c.kind, added: true, v: A.vec(c.ra, c.dec) };
+    sources3c.push({ ...o, obj: o });
+  }
   const snrs = rows(cat.snrs).map((s) => {
     const others = s.other ? s.other.split(",").map((x) => x.trim()).filter(Boolean) : [];
     const v = A.vec(s.ra, s.dec);
     const o = { type: "snr", name: others[0] || s.name, gname: s.name, others, ra: s.ra, dec: s.dec,
       size: [s.size_a_arcmin, s.size_b_arcmin], kind: s.type, s1000: s.s1000_jy, alpha: s.alpha, v,
-      atCalibrator: calibrators.some((c) => A.sepDeg(c.v, v) < 0.2) };   // Cas A, the Crab: the calibrator's label covers it
+      in3c: sources3c.some((c) => A.sepDeg(c.v, v) < 0.2) };   // Cas A, the Crab: with 3CRR on, its label covers it
     return { ...o, obj: o };
   });
   // A compact remnant (10' or less) is the GLEAM-X source on it: with both
@@ -149,7 +161,7 @@ function buildData() {
     return { ...o, obj: o };
   };
   const frbs = frbCat ? [...rows(frbCat.bursts).map((f) => frb(f, false)), ...rows(frbCat.repeaters).map((f) => frb(f, true))] : [];
-  return { calibrators, sources3c, gleamx, snrs, pulsars, frbs, stars, conLines, conNames, dumps };
+  return { sources3c, gleamx, snrs, pulsars, frbs, stars, conLines, conNames, dumps };
 }
 
 /** Flux density (Jy) of a catalogue source at f MHz, from its catalogue
@@ -265,7 +277,12 @@ function computeFrame() {
   const day = smooth(-12, 4, sunAlt), moonUp = smooth(-2, 6, A.altaz(moon.enu)[1]);
   const moonLin = MOON_LIGHT.map((x) => x * phase.illuminated * moonUp * (1 - day));
   const sunOverHills = smooth(-0.4, 0.4, sunAlt - skyline(A.altaz(sun.enu)[0]));
-  return { ob, sun, moon, phase, planets, decBore, boreEnu, boreJ2000, sunAlt, day, sky: st.layers.land ? skyFor(sunAlt) : null, moonLin, sunOverHills };
+  const sats = st.layers.sats && satSky ? satSky.at(st.t, ob, sun.j2000) : [];
+  if (st.selected?.type === "sat") {                     // it moves: the marker follows
+    const s = sats.find((q) => q.norad === st.selected.norad);
+    if (s) st.selected.v = s.j2000;
+  }
+  return { ob, sun, moon, phase, planets, sats, decBore, boreEnu, boreJ2000, sunAlt, day, sky: st.layers.land ? skyFor(sunAlt) : null, moonLin, sunOverHills };
 }
 
 // The real terrain's heights (terrain.png), fetched when the Landscape is first shown.
@@ -376,7 +393,7 @@ function render() {
   gl.draw(glParams);
   if (models && onSite && st.layers.land) {
     models.draw({
-      cam, ob: frame.ob, site: siteModels(st.layers.chord), full: st.layers.chord,
+      cam, ob: frame.ob, site: siteModels(st.release), full: st.release,
       light: { sun: frame.sun.enu, moon: frame.moon.enu, sunLin: frame.sky.sunLin.map((x) => x * frame.sunOverHills),
         ambLin: frame.sky.ambLin, moonLin: frame.moonLin, strength: frame.sky.strength,
         cloud: (P) => (st.layers.atmos ? gl.cloudShade(P, frame.sun.enu, glParams.time, WIND) : 1) },
@@ -384,10 +401,10 @@ function render() {
   } else models?.clear();
   const centre = unproject(cam, v.w / 2, v.h / 2);
   const res = overlay.draw({
-    cam, dpr, ob: frame.ob, zoom, layers: { ...st.layers, beam: st.beamMode !== "off" }, data, skyline, stations: siteModels(st.layers.chord).stations,
+    cam, dpr, ob: frame.ob, zoom, layers: { ...st.layers, beam: st.beamMode !== "off" }, data, skyline, stations: siteModels(st.release).stations,
     dome: onSite, ground: v.kind === "ground", day: st.layers.atmos ? frame.day : 0, sun: frame.sun, moon: frame.moon, phase: frame.phase,
     sunObj: { type: "sun", name: "Sun", v: frame.sun.j2000 }, moonObj: { type: "moon", name: "Moon", v: frame.moon.j2000 },
-    planets: frame.planets, flux: (o) => fluxAt(o, fCentre()),
+    planets: frame.planets, sats: frame.sats, flux: (o) => fluxAt(o, fCentre()),
     decBore: frame.decBore, boreJ2000: frame.boreJ2000, band: st.band, array: site.array,
     sunMonths: sunMonths(st.t), clock: hhmm, selected: st.selected,
     lon0Label: centre ? A.lonlat(centre)[0] : 0,
@@ -487,6 +504,7 @@ function loop(now) {
     if (st.speed > 1 || st.speed < 0) dirty = true;
     else if (now - lastDraw > 1000) dirty = true;
   }
+  if (stepPan(now)) dirty = true;
   if (windBlows() !== windOn) {           // the Landscape starts or stops moving
     windOn = !windOn;
     glScale = windOn ? Math.min(1, RES_START / dpr) : 1;
@@ -521,15 +539,18 @@ function panels() {
   $("t-lst").textContent = `LST ${hms(ob.last)} · Sun ${fmt(f.sunAlt, 0)}° · Moon ${Math.round(f.phase.illuminated * 100)}%`;
   if (document.activeElement !== $("t-input")) $("t-input").value = new Date(st.t).toISOString().slice(0, 19);
   inBeam();
+  $("sats-note").textContent = !satSky ? " (no data)" : satSky.usable(st.t) ? "" : ` (orbits good ±${STALE_DAYS} d of ${satSky.fetched.slice(0, 10)})`;
   if (st.selected) card(st.selected);
 }
 
 const fCentre = () => Math.sqrt(st.band[0] * st.band[1]);
 
+const SAT_CLASS = { rfi137: "137 MHz downlink", station: "crewed station", bright: "bright", constellation: "Starlink / OneWeb" };
+
 function tagFor(o) {
-  return { calibrator: ["cal", "t-cal"], "3crr": ["3C", "t-src"], pulsar: ["PSR", "t-psr"], frb: ["FRB", "t-frb"], dump: ["dump", "t-dump"],
+  return { "3crr": ["3C", "t-src"], pulsar: ["PSR", "t-psr"], frb: ["FRB", "t-frb"], dump: ["dump", "t-dump"],
     planet: ["planet", "t-planet"], gleamx: ["GLEAM-X", "t-gleamx"], snr: ["SNR", "t-snr"],
-    sun: ["Sun", "t-sun"], moon: ["Moon", "t-moon"], star: ["star", "t-star"] }[o.type];
+    sun: ["Sun", "t-sun"], moon: ["Moon", "t-moon"], star: ["star", "t-star"], sat: ["sat", "t-sat"] }[o.type];
 }
 const tagHtml = (o) => { const [t, c] = tagFor(o); return `<span class="tag ${c}">${t}</span>`; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -539,15 +560,15 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 function candidates() {
   const L = st.layers;
   return [
-    ...(L.calib ? data.calibrators.map((c) => c.obj) : []),
     ...(L.sources ? data.sources3c.map((s) => s.obj) : []),
     ...(L.gleamx ? data.gleamx.filter((s) => !(L.sources && s.crr) && !(L.snrs && s.inSnr)).map((s) => s.obj) : []),
-    ...(L.snrs ? data.snrs.filter((s) => !s.atCalibrator).map((s) => s.obj) : []),
+    ...(L.snrs ? data.snrs.filter((s) => !(L.sources && s.in3c)).map((s) => s.obj) : []),
     ...data.pulsars.filter((p) => p.highlight || p.flux >= 20).map((p) => p.obj),
     ...(L.frbs ? data.frbs.filter((f) => f.repeater && f.bursts >= 10).map((f) => f.obj) : []),   // the busy repeaters
     { type: "sun", name: "Sun", v: frame.sun.j2000 },
     { type: "moon", name: "Moon", v: frame.moon.j2000 },
     ...frame.planets.map((p) => p.obj),
+    ...frame.sats.map((q) => q.obj),
   ];
 }
 
@@ -585,6 +606,31 @@ function select(o, focus = false) {
   card(o);
 }
 
+/** Turn the view to the J2000 vector v over about 0.8 s (at once with
+ *  reduced motion): the angles ease, az0 and lon0 the short way round. */
+function panTo(v) {
+  const view = st.view, from = { az0: view.az0, alt0: view.alt0, lon0: view.lon0, pan: view.pan };
+  lookAt(v);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const keys = view.kind !== "chart" ? ["az0", "alt0"] : ["lon0"];
+  view.anim = { t0: performance.now(), keys: keys.map((k) => {
+    const d = k === "alt0" ? view[k] - from[k] : ((view[k] - from[k] + 540) % 360) - 180;
+    return [k, from[k], d];
+  }) };
+  if (view.kind === "chart") view.pan = from.pan;        // lookAt recentres it at the end
+  for (const [k, a] of view.anim.keys) view[k] = a;
+}
+
+/** One step of panTo's animation; true while it runs. */
+function stepPan(now) {
+  const view = st.view, a = view.anim;
+  if (!a) return false;
+  const x = Math.min((now - a.t0) / 800, 1), e = x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;   // ease in-out
+  for (const [k, from, d] of a.keys) view[k] = k === "alt0" ? from + d * e : A.mod360(from + d * e);
+  if (x >= 1) { view.anim = null; if (view.kind === "chart") view.pan = [0, 0]; }
+  return true;
+}
+
 function lookAt(v) {
   const view = st.view;
   if (view.kind !== "chart") {
@@ -602,6 +648,8 @@ function card(o) {
   if (o.type === "sun") o.v = frame.sun.j2000;           // they move: follow the current frame
   if (o.type === "moon") o.v = frame.moon.j2000;
   if (o.type === "planet") Object.assign(o, frame.planets.find((p) => p.name === o.name).obj);
+  const sat = o.type === "sat" ? frame.sats.find((q) => q.norad === o.norad) : null;
+  if (sat) o.v = sat.j2000;
   const [ra, dec] = A.lonlat(o.v);
   const [az, alt] = A.altaz(A.apply(ob.toEnu, o.v));
   const off = A.sepDeg(o.v, frame.boreJ2000);
@@ -610,11 +658,18 @@ function card(o) {
   const decStr = `${dec >= 0 ? "+" : "−"}${fmt(Math.abs(dec), 2)}°`;
   const rows = [];
   let kind = "", note = "";
-  if (o.type === "calibrator") { kind = `Calibrator · ${o.kind}${o.alias ? ` · ${o.alias}` : ""}`; }
   // Spectral indices are shown one way for every catalogue: S ~ f^alpha.
   const atBand = (s, note = "") => rows.push([`Flux, ${Math.round(fc)} MHz`, s == null ? "–" : `${fmt(s, s < 10 ? 2 : 1)} Jy${note}`]);
-  if (o.type === "3crr") {
-    kind = "Radio source · 3CRR";
+  if (o.type === "3crr" && o.added) {
+    kind = `Radio source · ${o.kind}${o.c3 !== o.name ? ` · ${o.c3}` : ""}`;
+    if (o.s178 != null) {
+      rows.push(["Flux, 178 MHz", `${fmt(o.s178, 0)} Jy (Baars et al. 1977)`]);
+      atBand(fluxAt(o, fc));
+    }
+    note = o.s178 != null ? "Not in the page's 3CRR list, so added to the layer by hand."
+      : "The compact source at the centre of the Galaxy, inside the bright, extended Sgr A complex. Not in any catalogue here, so added to the 3CRR layer by hand; no flux is given.";
+  } else if (o.type === "3crr") {
+    kind = `Radio source · 3CRR${o.c3 !== o.name ? ` · ${o.c3}` : ""}`;
     rows.push(["Flux, 178 MHz", `${fmt(o.s178, 1)} Jy`]);
     if (o.alpha != null) rows.push(["Spectral index", `${fmt(-o.alpha, 2)} (178–750 MHz)`]);
     atBand(fluxAt(o, fc), o.alpha == null ? " (index −0.8 assumed)" : "");
@@ -667,10 +722,22 @@ function card(o) {
     kind = "Planet";
     rows.push(["Distance", `${fmt(o.au, 3)} au · light ${fmt((o.au * 499.005) / 60, 1)} min`]);
   }
+  if (o.type === "sat") {
+    kind = `Satellite · ${SAT_CLASS[o.cls]}`;
+    rows.push(["NORAD id", o.norad]);
+    if (sat) rows.push(["Range", `${fmt(sat.rangeKm, 0)} km`], ["Sunlit", sat.lit ? "yes" : "no, in Earth's shadow"]);
+    else rows.push(["Now", "below the horizon"]);
+    const age = Math.abs(st.t - o.epochMs) / 36e5;
+    rows.push(["Orbit", `CelesTrak's, ${age < 48 ? `${fmt(age, 0)} h` : `${fmt(age / 24, 1)} days`} ${st.t > o.epochMs ? "before" : "after"} this time`]);
+    if (o.cls === "rfi137") note = "Transmits at 137 MHz, inside the SKA-Low band.";
+    if (o.cls === "constellation") note = "Starlink satellites leak unintended emission at 110–188 MHz, seen by SKA-Low's prototype stations.";
+  }
   rows.push(["RA, Dec (J2000)", `${hms(ra)}, ${decStr}`]);
   rows.push(["Alt, az now", `${fmt(alt, 1)}°, ${fmt(az, 1)}°`]);
-  rows.push(["Next transit", `${hhmm(st.t + dt)} (${inWords(dt)})`]);
-  rows.push(["From the beam centre's dec", `${fmt(Math.abs(ddec), 2)}° ${ddec >= 0 ? "north" : "south"}`]);
+  if (o.type !== "sat") {
+    rows.push(["Next transit", `${hhmm(st.t + dt)} (${inWords(dt)})`]);
+    rows.push(["From the beam centre's dec", `${fmt(Math.abs(ddec), 2)}° ${ddec >= 0 ? "north" : "south"}`]);
+  }
   const g = A.primaryBeam(site.array, fc, off);
   rows.push(["From the beam", `${fmt(off, 2)}°${g > 1e-4 ? ` (${fmt(10 * Math.log10(g), 1)} dB at ${Math.round(fc)} MHz)` : ""}`]);
   const facts = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
@@ -685,7 +752,7 @@ function card(o) {
   el.innerHTML = `<button class="close" aria-label="Close">×</button><h3>${esc(o.name)}</h3><div class="kind">${esc(kind)}</div>`
     + `<dl class="facts">${facts}</dl>`
     + (note ? `<p>${esc(note)}</p>` : "")
-    + `<div class="row"><button class="btn" id="go-transit">Go to the transit</button>${o.type === "dump" ? '<button class="btn" id="go-dump">Go to the dump</button>' : ""}</div>`;
+    + `<div class="row"${o.type === "sat" ? ' style="display:none"' : ""}><button class="btn" id="go-transit">Go to the transit</button>${o.type === "dump" ? '<button class="btn" id="go-dump">Go to the dump</button>' : ""}</div>`;
   el.hidden = false;
   el.querySelector(".close").onclick = () => select(null);
   el.querySelector("#go-transit").onclick = () => {
@@ -730,6 +797,7 @@ function setPointing(frame, lon, lat) {
 
 function setView(kind) {
   const v = st.view;
+  v.anim = null;
   if (kind !== v.kind) {
     v.kind = kind; v.zoom = defaultZoom(kind); v.pan = [0, 0];
     if (AIM[kind]) Object.assign(v, aim(kind));
@@ -742,16 +810,26 @@ function setView(kind) {
   dirty = true;
 }
 
+// ponytail: one observing frequency (st.band stays a [lo, hi] pair for the shader and the link).
 function setBand(lo, hi) {
   lo = clamp(Math.round(lo), 50, 350); hi = clamp(Math.round(hi), 50, 350);
   if (lo > hi) [lo, hi] = [hi, lo];
   st.band = [lo, hi];
+  $("beam-f").value = lo;
+  $("beam-f-v").textContent = `${lo} MHz · ${fmt(A.hpbwDeg(site.array, lo), 1)}°`;
   dirty = true;
 }
 
 function setBeam(mode) {
   st.beamMode = mode;
   for (const b of document.querySelectorAll("[data-beam]")) b.setAttribute("aria-pressed", String(b.dataset.beam === mode));
+  $("bframes").hidden = $("beam-coords").hidden = mode === "off";
+  dirty = true;
+}
+
+function setRelease(r) {
+  st.release = r;
+  for (const b of document.querySelectorAll("[data-release]")) b.setAttribute("aria-pressed", String(b.dataset.release === r));
   dirty = true;
 }
 
@@ -767,6 +845,9 @@ function wireControls() {
   for (const b of document.querySelectorAll("[data-frame]")) b.onclick = () => { st.view.frame = b.dataset.frame; if (frame) lookAt(frame.boreJ2000); setView(st.view.kind); };
   for (const b of document.querySelectorAll("[data-proj]")) b.onclick = () => { st.view.proj = Number(b.dataset.proj); st.view.zoom = 1; st.view.pan = [0, 0]; setView(st.view.kind); };
   for (const b of document.querySelectorAll("[data-beam]")) b.onclick = () => setBeam(b.dataset.beam);
+  for (const b of document.querySelectorAll("[data-release]")) b.onclick = () => setRelease(b.dataset.release);
+  $("beam-go").onclick = () => panTo(boreAt(A.observer(st.t, site.site)).j2000);   // the beam now, not as last drawn
+  $("beam-f").oninput = (e) => setBand(e.target.value, e.target.value);
   $("beam-a").onchange = $("beam-b").onchange = () => {
     const a = parseFloat($("beam-a").value), b = parseFloat($("beam-b").value);
     setPointing(st.beam.frame, ...(Number.isFinite(a) && Number.isFinite(b) ? [a, b] : st.beam.c));   // junk: put the old values back
@@ -774,10 +855,10 @@ function wireControls() {
   // A new frame keeps the beam where it is now, in the new frame's terms.
   for (const b of document.querySelectorAll("[data-bframe]")) b.onclick = () => setPointing(b.dataset.bframe, ...boreIn(b.dataset.bframe, A.observer(st.t, site.site)));
 
-  const box = $("layers");
-  for (const [k, label, , color] of LAYERS) {
+  for (const [k, label, , color, where] of LAYERS) {
+    const box = $(where);
     const l = document.createElement("label");
-    l.innerHTML = `<input type="checkbox" data-layer="${k}"><span class="sw" style="background:${color}"></span>${label}`;
+    l.innerHTML = `<input type="checkbox" data-layer="${k}"><span class="sw" style="background:${color}"></span>${label}${k === "sats" ? '<span id="sats-note" class="lay-note"></span>' : ""}`;
     const cb = l.querySelector("input");
     cb.checked = st.layers[k];
     cb.onchange = () => { st.layers[k] = cb.checked; dirty = true; };
@@ -788,8 +869,7 @@ function wireControls() {
 
   const names = nameIndex;
   const add = (o) => { if (o && o.name && !names.has(o.name)) names.set(o.name, o); };
-  data.calibrators.forEach((c) => { add(c.obj); if (c.alias) names.set(c.alias, c.obj); });
-  data.sources3c.forEach((s) => add(s.obj));
+  data.sources3c.forEach((s) => { add(s.obj); if (!names.has(s.c3)) names.set(s.c3, s.obj); });
   data.gleamx.forEach((s) => add(s.obj));
   data.snrs.forEach((s) => { add(s.obj); for (const n of [s.gname, ...s.others]) if (!names.has(n)) names.set(n, s.obj); });
   data.pulsars.forEach((p) => { add(p.obj); if (p.jname !== p.name) names.set(p.jname, p.obj); });
@@ -865,6 +945,7 @@ function wirePointer() {
   const c = $("sky"), ptrs = new Map();
   let moved = 0, pinch = null;
   c.addEventListener("pointerdown", (e) => {
+    st.view.anim = null;                                 // a drag stops a pan in progress
     c.setPointerCapture(e.pointerId);
     ptrs.set(e.pointerId, [e.clientX, e.clientY]);
     moved = 0;
@@ -923,6 +1004,7 @@ function readHash() {
   const f = (q.get("f") || "").split("-").map(Number);
   if (f.length === 2 && f.every(Number.isFinite)) st.band = [clamp(Math.min(...f), 50, 350), clamp(Math.max(...f), 50, 350)];
   if (["off", "dish"].includes(q.get("beam"))) st.beamMode = q.get("beam");
+  if (RELEASES.includes(q.get("aa"))) st.release = q.get("aa");
   for (const k of (q.get("on") || "").split(",")) if (k in st.layers) st.layers[k] = true;
   for (const k of (q.get("off") || "").split(",")) if (k in st.layers) st.layers[k] = false;
   const num = (k, lo, hi) => { const x = parseFloat(q.get(k)); return Number.isFinite(x) ? clamp(x, lo, hi) : null; };
@@ -945,9 +1027,10 @@ function writeHash() {
   if (v.kind === "chart") { q.set("fr", v.frame); q.set("proj", v.proj === CAR ? "rect" : "moll"); q.set("lon", fmt(v.lon0, 1)); }
   else if (v.az0 !== aim(v.kind).az0 || v.alt0 !== aim(v.kind).alt0) { q.set("az", fmt(v.az0, 1)); q.set("alt", fmt(v.alt0, 1)); }
   if (Math.abs(v.zoom - defaultZoom(v.kind)) > 0.01) q.set("zoom", fmt(v.zoom, 2));
-  if (st.selected && !["sun", "moon"].includes(st.selected.type)) q.set("sel", st.selected.name);
+  if (st.selected && !["sun", "moon", "sat"].includes(st.selected.type)) q.set("sel", st.selected.name);
   q.set("f", `${st.band[0]}-${st.band[1]}`);
   q.set("beam", st.beamMode);
+  if (st.release !== "aastar") q.set("aa", st.release);
   const on = LAYERS.filter(([k, , d]) => st.layers[k] && !d).map(([k]) => k);
   const off = LAYERS.filter(([k, , d]) => !st.layers[k] && d).map(([k]) => k);
   if (on.length) q.set("on", on.join(","));
@@ -960,11 +1043,12 @@ function writeHash() {
 // ---------------------------------------------------------------- explain and credits
 
 const STEPS = [
-  ["The sky above SKA-Low", "You are on a 10 m mast at the centre of SKA-Low, at Inyarrimanha Ilgari Bundara, the CSIRO Murchison Radio-astronomy Observatory in Western Australia. Drag to look in any direction; scroll to zoom. Around you are the core's stations, each 256 antennas on a steel ground plane; the layer All SKA-Low stations adds those not in AA*. The ground is the real terrain; the scrub, the flowers and the clouds are made up. The colours in the sky show the radio sky at 408 MHz. The bright band is the Milky Way, where most of the radio emission comes from. Turn off the Landscape layer to see the radio sky alone."],
-  ["The beam", "Under Station beam, hold the beam at a fixed altitude and azimuth and let the sky drift through (it starts on the meridian, the line from north to south through the zenith), or give an RA/Dec or Galactic l/b and it tracks that point as the sky turns. The ring shows where a station's beam has half its peak sensitivity: about 3° across at 150 MHz, as a 38 m aperture gives."],
-  ["A drift scan", "The Earth turns, and the sky drifts through the beam once a day."],
-  ["Radio sees in daylight", "In the ground and dome views the stars fade during the day, but the radio sky does not: radio waves pass through the daylit atmosphere, and through clouds too. The Sun is still a very bright radio source."],
-  ["Explore", "Select any object for its details, or search for it by name. Pulsars flash at their own period; the fastest show as a steady glow. Use the time controls to watch a day go by."],
+  ["The sky above SKA-Low", "You are standing on a 10 m mast at the centre of SKA-Low, at Inyarrimanha Ilgari Bundara, the CSIRO Murchison Radio-astronomy Observatory in Western Australia. Drag to look around, and scroll to zoom. Each station around you has 256 antennas on a steel ground plane. Under Array release, choose which stations to show: AA* (Mod), AA* or AA4. The terrain is real, but the scrub, the wildflowers and the clouds are made up."],
+  ["The radio sky", "The colours in the sky show the radio sky at 408 MHz. The bright band is the Milky Way, which gives out most of the radio emission. The Radio sky slider makes it brighter or fainter. To see the radio sky on its own, turn off Landscape."],
+  ["Catalogues", "The Catalogues section marks radio sources from GLEAM-X and 3CRR, supernova remnants, pulsars, the planets, the Sun and the Moon, and satellites. Select any object to see its details, or search for it by name. Pulsars flash at their own period, and the fastest show as a steady glow."],
+  ["The station beam", "The ring shows where one station's beam has half its peak sensitivity. Its size depends on the observing frequency, which you set with the Frequency slider: at 150 MHz the beam is about 3° across. You can hold the beam at a fixed azimuth and altitude and let the sky drift through it. Or you can give an RA and Dec, or a Galactic l and b, and the beam will track that point as the sky turns. In the beam now lists what lies inside the ring."],
+  ["Satellites", "Satellites can interfere with radio observations. Starlink satellites leak radio emission between 110 and 188 MHz, and ORBCOMM and Meteor-M satellites transmit at 137 MHz. Their orbits come from a snapshot of CelesTrak's data, so their positions are reliable only for about two weeks either side of it. A satellite in Earth's shadow is drawn dim."],
+  ["Radio sees in daylight", "During the day the stars fade, but the radio sky does not. Radio waves pass through the daylit atmosphere, and through clouds too. The Sun is still a very bright radio source. Use the time controls to watch a day go by."],
 ];
 function wireExplain() {
   let i = 0;
@@ -982,23 +1066,24 @@ function wireExplain() {
 
 function credits() {
   const items = [
-    "A fork of chord-stellarium, the CHORD observatory's sky viewer: https://github.com/chord-observatory/chord-stellarium",
-    `Radio sky: ${skyMeta.map}. Resampled from the HEALPix map (NSIDE ${skyMeta.nside}).`,
-    `Radio sources: ${cat.credits["3crr"]}.`,
-    `Bright radio sources: ${cat.credits.gleamx}. Kept: 4 Jy or more at about 200 MHz (its 170–231 MHz image).`,
+    "This page is a fork of chord-stellarium, the sky viewer for the CHORD observatory: https://github.com/chord-observatory/chord-stellarium",
+    `Radio sky: ${skyMeta.map}, resampled from the HEALPix map (NSIDE ${skyMeta.nside}).`,
+    `3CRR: ${cat.credits["3crr"]}.`,
+    `GLEAM-X: ${cat.credits.gleamx}. The page shows sources of 4 Jy or more at about 200 MHz, from the 170–231 MHz image.`,
     `Supernova remnants: ${cat.credits.snrs}.`,
     `Pulsars: ${cat.credits.pulsars}.`,
-    ...(frbCat ? [`Fast radio bursts: ${frbCat.credit}. The bursts CHIME saw up to September 2023; a repeater is drawn once, at its best-measured position.`] : []),
-    `Stars and constellations: ${cat.credits.stars}. Licence below.`,
-    ...(horizon.flat ? [] : [`Skyline: computed from ${horizon.source} (https://registry.opendata.aws/terrain-tiles/).`]),
+    `Stars and constellations: ${cat.credits.stars}. The licence is below.`,
+    ...(satSky ? [`Satellites: orbits from CelesTrak (https://celestrak.org/), fetched ${satSky.fetched.slice(0, 16).replace("T", " ")} UTC. They cover Starlink, OneWeb, ORBCOMM and Meteor-M, the crewed stations and the brightest satellites. Each satellite is drawn only within ${STALE_DAYS} days of its orbit's date.`,
+      "Satellite positions: computed with SGP4 by satellite.js (https://github.com/shashwatak/satellite-js), under the MIT licence, Copyright (C) 2013 Shashwat Kandadai, UCSC Jack Baskin School of Engineering."] : []),
+    ...(horizon.flat ? [] : [`Skyline and terrain: computed from ${horizon.source} (https://registry.opendata.aws/terrain-tiles/).`]),
     "The Moon's face: NASA's Scientific Visualization Studio, CGI Moon Kit, from the Lunar Reconnaissance Orbiter camera's mosaic (https://svs.gsfc.nasa.gov/4720).",
-    "Positions of the Sun and the Moon: J. Meeus, Astronomical Algorithms, 2nd ed. (1998); precession IAU 1976. Checked against astropy.",
-    "Planets: E. M. Standish, Keplerian Elements for Approximate Positions of the Major Planets (JPL), valid 1800–2050; within 2′ of astropy, Jupiter and Saturn within 10′.",
-    "Cosmology: flat ΛCDM with H₀ = 67.66 km/s/Mpc and Ωm = 0.3111 (Planck 2018).",
-    "Daylight and twilight: single scattering by air and aerosol, with ozone absorption, in a spherical atmosphere, plus an estimate of the higher orders; coefficients from E. Bruneton, A Qualitative and Quantitative Evaluation of 8 Clear Sky Models (2017). In the Landscape layer the ground is the real terrain (the skyline's SRTM data) with made-up detail and scrub; the mist and the clouds are made up.",
-    "SKA-Low stations: positions from SKAO's ska-ost-array-config (low_array_coords.dat), AA* from its Roll-Out Plan list; the antennas' layout within a station is made up.",
-    "The beam is a model: a Gaussian main lobe for one SKA-Low station, about 462.5 / f(MHz) degrees across at half power. The real station beam has sidelobes, and changes shape as it is steered away from the zenith; neither is shown here.",
-    `Catalogue built ${cat.generated}.`,
+    "Positions of the Sun and the Moon: J. Meeus, Astronomical Algorithms, 2nd edition (1998), with IAU 1976 precession. They are checked against astropy.",
+    "Planets: E. M. Standish, Keplerian Elements for Approximate Positions of the Major Planets (JPL), valid from 1800 to 2050. They agree with astropy to within 2′, and Jupiter and Saturn to within 10′.",
+    "Daylight and twilight: a model of single scattering by air and aerosol, with ozone absorption, in a spherical atmosphere, plus an estimate of the higher orders. The coefficients come from E. Bruneton, A Qualitative and Quantitative Evaluation of 8 Clear Sky Models (2017).",
+    "Landscape: the ground follows the real terrain, from the same SRTM data as the skyline. The detail, the mulga scrub, the wildflowers, the mist and the clouds are made up.",
+    "SKA-Low stations: positions and rotations from SKAO's ska-ost-array-config (low_array_coords.dat). The AA* (Mod) and AA* station lists come from its version 5.0.0 (ECP-260072 and the Roll-Out Plan, revision 10). The page draws the stations within 2.5 km of the centre. The layout of the antennas within each station is made up.",
+    "The beam is a model: a Gaussian main lobe for one SKA-Low station, about 462.5 / f(MHz) degrees across at half power. The real station beam has sidelobes, and it changes shape when it is steered away from the zenith. Neither effect is shown here.",
+    `The catalogue was built on ${cat.generated}.`,
   ];
   $("credit-list").innerHTML = items.map((t) => `<li>${esc(t).replace(/(https:\/\/[^\s,]+)/g, '<a href="$1" rel="noopener">$1</a>')}</li>`).join("");
   $("d3c-license").textContent = cat.credits.d3_celestial_license;
@@ -1035,6 +1120,7 @@ async function main() {
   setPointing(st.beam.frame, ...st.beam.c);
   setBand(...st.band);
   setBeam(st.beamMode);
+  setRelease(st.release);
   frame = computeFrame();
   setView(st.view.kind);
   if (st.view.kind !== "chart" && st.view.alt0 == null) st.view.alt0 = aim(st.view.kind).alt0;

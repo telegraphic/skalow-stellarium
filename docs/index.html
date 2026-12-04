@@ -88,14 +88,6 @@
     input[type="number"] { width: 72px; }
     #search { width: 100%; }
 
-    /* Two-handle frequency slider: two ranges on one track. */
-    .dual { position: relative; height: 26px; margin-top: 4px; }
-    .dual .track { position: absolute; left: 0; right: 0; top: 11px; height: 4px; background: rgba(255, 255, 255, 0.10); }
-    .dual .fill { position: absolute; top: 11px; height: 4px; background: linear-gradient(90deg, var(--low), #ffd25c, #6fe08b, #5ab8ff, var(--high)); }
-    .dual input { position: absolute; inset: 0; width: 100%; margin: 0; background: none; pointer-events: none; -webkit-appearance: none; appearance: none; }
-    .dual input::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 14px; height: 20px; background: #e9eef8; border: 1px solid #040034; cursor: ew-resize; }
-    .dual input::-moz-range-thumb { pointer-events: auto; width: 13px; height: 19px; background: #e9eef8; border: 1px solid #040034; border-radius: 0; cursor: ew-resize; }
-    .dual input::-moz-range-track { background: none; }
     .facts { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; margin-top: 6px; font-size: 12px; }
     .facts dt { color: var(--muted); }
     .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
@@ -106,6 +98,13 @@
     .sw { display: inline-block; width: 9px; height: 9px; flex: none; }
     .fade { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 12px; }
     .fade input { flex: 1; accent-color: var(--accent); }
+    .fade input { min-width: 0; }
+    .fade output { font-family: var(--mono); font-size: 11.5px; white-space: nowrap; text-align: right; }
+    .coords { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px 10px; }
+    .coords label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .coords label span { width: 2.2em; }
+    .coords input[type="number"] { width: auto; flex: 1; min-width: 0; }
+    .sub-h { color: var(--faint); font-size: 11px; margin: 9px 0 4px; }
 
     ul.list { list-style: none; margin: 0; padding: 0; }
     ul.list li { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 3px 0; cursor: pointer; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
@@ -114,8 +113,9 @@
     ul.list .v { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; text-align: right; }
     ul.list .d { grid-column: 1 / -1; color: var(--faint); font-size: 11px; }
     .tag { display: inline-block; font-size: 10px; padding: 0 4px; margin-right: 5px; border: 1px solid currentColor; vertical-align: 1px; letter-spacing: 0.04em; }
-    .t-cal { color: var(--gold); } .t-src { color: #ffb46e; } .t-psr { color: var(--pulsar); }
-    .t-dump { color: var(--dump); } .t-sun { color: #ffe08a; } .t-moon { color: #e9e6dc; } .t-star { color: #c9d3ea; } .t-planet { color: #eed8b2; } .t-gleamx { color: #b9a7ff; } .t-snr { color: #b6e58a; } .t-frb { color: #e2c4d4; }
+    .t-src { color: #ffb46e; } .t-psr { color: var(--pulsar); }
+    .t-dump { color: var(--dump); } .t-sun { color: #ffe08a; } .t-moon { color: #e9e6dc; } .t-star { color: #c9d3ea; } .t-planet { color: #eed8b2; } .t-gleamx { color: #b9a7ff; } .t-snr { color: #b6e58a; } .t-frb { color: #e2c4d4; } .t-sat { color: #9fe7c4; }
+    .lay-note { color: var(--muted); font-size: 11px; margin-left: 3px; }
     .note { color: var(--muted); font-size: 12px; margin-top: 6px; }
     .empty { color: var(--faint); font-size: 12px; }
     footer { display: flex; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
@@ -212,6 +212,17 @@
     <section aria-label="Layers">
       <h2>Layers</h2>
       <div class="layers" id="layers"></div>
+      <div class="sub-h">Array release</div>
+      <span class="seg" id="releases">
+        <button class="btn" data-release="aastar_mod" title="AA* (Mod): 257 stations (ECP-260072)">AA* (Mod)</button>
+        <button class="btn" data-release="aastar" title="AA*: 307 stations (Roll-Out Plan, revision 10)">AA*</button>
+        <button class="btn" data-release="aa4" title="AA4: all 512 stations">AA4</button>
+      </span>
+    </section>
+
+    <section aria-label="Catalogues">
+      <h2>Catalogues</h2>
+      <div class="layers" id="catalogues"></div>
       <div class="fade"><span>Radio sky</span><input type="range" id="sky-gain" min="0" max="100" aria-label="Radio sky brightness" /></div>
     </section>
 
@@ -219,21 +230,21 @@
       <h2>Station beam</h2>
       <div class="row" style="margin-top:0">
         <span class="seg">
-          <button class="btn" data-beam="off">Off</button>
-          <button class="btn" data-beam="dish" title="One station: its beam">Station</button>
+          <button class="btn" data-beam="off" title="No beam">Off</button>
+          <button class="btn" data-beam="dish" title="Show one station's beam">Station</button>
+        </span>
+        <span class="seg" id="bframes" style="margin-left:auto">
+          <button class="btn" data-bframe="altaz" title="Hold the beam at a fixed azimuth (degrees east of north) and altitude. The sky drifts through it.">Alt/Az</button>
+          <button class="btn" data-bframe="radec" title="Track a sky position, given as J2000 right ascension and declination in degrees">RA/Dec</button>
+          <button class="btn" data-bframe="gal" title="Track a sky position, given as Galactic longitude l and latitude b in degrees">l/b</button>
         </span>
       </div>
-      <div class="row">
-        <span class="seg">
-          <button class="btn" data-bframe="altaz" title="Hold the beam at a fixed azimuth (degrees east of north) and altitude: the sky drifts through it">Alt/Az</button>
-          <button class="btn" data-bframe="radec" title="Track a sky position: J2000 right ascension and declination, in degrees">RA/Dec</button>
-          <button class="btn" data-bframe="gal" title="Track a sky position: Galactic longitude l and latitude b, in degrees">l/b</button>
-        </span>
+      <div class="row coords" id="beam-coords">
+        <label class="sub"><span id="beam-a-l">Az</span><input id="beam-a" type="number" step="0.1" /></label>
+        <label class="sub"><span id="beam-b-l">Alt</span><input id="beam-b" type="number" step="0.1" /></label>
+        <button class="btn" id="beam-go" title="Centre the view on the beam">Go</button>
       </div>
-      <div class="row">
-        <label class="sub"><span id="beam-a-l">Az</span> <input id="beam-a" type="number" step="0.1" /></label>
-        <label class="sub"><span id="beam-b-l">Alt</span> <input id="beam-b" type="number" step="0.1" /></label>
-      </div>
+      <div class="fade"><span>Frequency</span><input type="range" id="beam-f" min="50" max="350" step="1" aria-label="Observing frequency, MHz" title="The observing frequency sets the beam's size: about 462.5 / f(MHz) degrees across at half power" /><output id="beam-f-v" for="beam-f"></output></div>
     </section>
 
     <section aria-label="In the beam now">
