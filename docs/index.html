@@ -66,6 +66,14 @@
     section { border-top: 1px solid var(--line); padding: 10px 0 8px; }
     h2 { font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 0 0 7px; display: flex; justify-content: space-between; }
     h2 small { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--faint); }
+    /* Collapsible sections: the h2 is the <summary>, with a chevron that turns when open. */
+    summary { list-style: none; cursor: pointer; }
+    summary::-webkit-details-marker { display: none; }
+    summary h2 { justify-content: flex-start; gap: 6px; }
+    summary h2 small { margin-left: auto; }
+    summary h2::before { content: "\25B8"; transition: transform 0.15s; }
+    details[open] > summary h2::before { transform: rotate(90deg); }
+    details:not([open]) > summary h2 { margin-bottom: 0; }
 
     #t-local { font-size: 21px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
     .sub { color: var(--muted); font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 11.5px; }
@@ -217,19 +225,22 @@
     </section>
 
     <section aria-label="Layers">
-      <h2>Layers</h2>
+      <details open id="sec-layers"><summary><h2>Layers</h2></summary>
       <div class="layers" id="layers"></div>
+      </details>
     </section>
 
     <section aria-label="Catalogues">
-      <h2>Catalogues</h2>
+      <details open id="sec-catalogues"><summary><h2>Catalogues</h2></summary>
       <div class="layers" id="catalogues"></div>
       <div class="fade"><span>Radio sky</span><input type="range" id="sky-gain" min="0" max="100" aria-label="Radio sky brightness" /></div>
+      </details>
     </section>
 
     <section aria-label="Satellites">
-      <h2>Satellites <small id="sats-note"></small></h2>
+      <details open id="sec-satellites"><summary><h2>Satellites <small id="sats-note"></small></h2></summary>
       <div class="layers" id="satellites"></div>
+      </details>
     </section>
 
     <section aria-label="Station beam">

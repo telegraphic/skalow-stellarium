@@ -843,6 +843,11 @@ function wireControls() {
   for (const b of document.querySelectorAll("[data-beam]")) b.onclick = () => setBeam(b.dataset.beam);
   for (const b of document.querySelectorAll("[data-release]")) b.onclick = () => setRelease(b.dataset.release);
   $("beam-go").onclick = () => panTo(boreAt(A.observer(st.t, site.site)).j2000);   // the beam now, not as last drawn
+  // Remember which panel sections this viewer collapsed (a convenience: storage may be blocked).
+  for (const d of document.querySelectorAll("details[id^=sec-]")) {
+    try { if (localStorage.getItem(d.id) === "closed") d.open = false; } catch {}
+    d.addEventListener("toggle", () => { try { localStorage.setItem(d.id, d.open ? "open" : "closed"); } catch {} });
+  }
   $("beam-f").oninput = (e) => setBand(e.target.value, e.target.value);
   $("beam-a").onchange = $("beam-b").onchange = () => {
     const a = parseFloat($("beam-a").value), b = parseFloat($("beam-b").value);
