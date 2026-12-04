@@ -406,16 +406,26 @@ export class Overlay {
     }
   }
 
-  // Satellites: a dot in the class's colour, dim in Earth's shadow; labels
-  // only for the few that are not Starlink or OneWeb.
+  // Satellites: a dot in the class's colour with a dark edge, fainter in
+  // Earth's shadow; not faded by daylight (radio does not care); labels only
+  // for the few that are not Starlink or OneWeb.  The selected one's trail:
+  // dashed where it has been, solid where it is going, a dot each minute.
   sats() {
-    const { ctx } = this, S = this.S, fade = S.dome ? 1 - 0.5 * S.day : 1;
+    const { ctx } = this, S = this.S, sel = S.selected?.type === "sat" ? S.selected.norad : null;
+    if (sel != null && S.satTrail) {
+      const q = S.sats.find((s) => s.norad === sel), color = SAT_COLOR[q?.cls ?? "constellation"];
+      this.line(S.satTrail.past, color.replace(/^#(..)(..)(..)$/, (m, r, g, b) => `rgba(${parseInt(r, 16)},${parseInt(g, 16)},${parseInt(b, 16)},0.45)`), 1.2, [4, 4]);
+      this.line(S.satTrail.next, color, 1.6);
+      ctx.fillStyle = color;
+      S.satTrail.next.forEach((v, i) => { if (i && i % 4 === 0) this.at(v, (x, y) => { ctx.beginPath(); ctx.arc(x, y, 2, 0, 2 * Math.PI); ctx.fill(); }); });
+    }
+    ctx.lineWidth = 1; ctx.strokeStyle = "rgba(4,0,52,0.8)";
     for (const q of S.sats) {
       const color = SAT_COLOR[q.cls], named = q.cls !== "constellation";
       this.at(q.j2000, (x, y) => {
-        ctx.globalAlpha = fade * (q.lit ? 1 : 0.35);
+        ctx.globalAlpha = q.lit ? 1 : 0.55;
         ctx.fillStyle = color;
-        ctx.beginPath(); ctx.arc(x, y, named ? 2.6 : 1.8, 0, 2 * Math.PI); ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, named ? 3 : 2.3, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
         ctx.globalAlpha = 1;
         this.hit(x, y, 5, q.obj);
         if (named && S.layers.labels) this.labels.add(q.name, x, y, { prio: q.cls === "rfi137" ? 60 : 45, color, gap: 5 });

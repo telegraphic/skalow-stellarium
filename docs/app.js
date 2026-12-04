@@ -27,12 +27,12 @@ const LAYERS = [
   ["grid_gal", "Galactic grid", false, "rgb(225,165,125)", "layers"],
   ["grid_altaz", "Alt-az grid", false, "rgb(130,205,165)", "layers"],
   ["gleamx", "GLEAM-X", false, "#b9a7ff", "catalogues"],
-  ["sources", "3CRR", true, "#ffb46e", "catalogues"],
-  ["snrs", "Supernova remnants", true, "#b6e58a", "catalogues"],
-  ["pulsars", "Pulsars", true, "#7fdfff", "catalogues"],
+  ["sources", "3CRR", false, "#ffb46e", "catalogues"],
+  ["snrs", "Supernova remnants", false, "#b6e58a", "catalogues"],
+  ["pulsars", "Pulsars", false, "#7fdfff", "catalogues"],
   ["planets", "Planets", true, "#eed8b2", "catalogues"],
   ["sunmoon", "Sun and Moon", true, "#ffe08a", "catalogues"],
-  ["sats", "Satellites", true, "#9fe7c4", "catalogues"],
+  ["sats", "Satellites", false, "#9fe7c4", "catalogues"],
 ];
 const RELEASES = ["aastar_mod", "aastar", "aa4"];      // layout.js siteModels
 const SPEEDS = [1, 60, 600, 3600, 21600];
@@ -278,11 +278,12 @@ function computeFrame() {
   const moonLin = MOON_LIGHT.map((x) => x * phase.illuminated * moonUp * (1 - day));
   const sunOverHills = smooth(-0.4, 0.4, sunAlt - skyline(A.altaz(sun.enu)[0]));
   const sats = st.layers.sats && satSky ? satSky.at(st.t, ob, sun.j2000) : [];
+  const satTrail = st.selected?.type === "sat" && satSky ? satSky.track(st.selected.norad, st.t, ob, sun.j2000) : null;
   if (st.selected?.type === "sat") {                     // it moves: the marker follows
     const s = sats.find((q) => q.norad === st.selected.norad);
     if (s) st.selected.v = s.j2000;
   }
-  return { ob, sun, moon, phase, planets, sats, decBore, boreEnu, boreJ2000, sunAlt, day, sky: st.layers.land ? skyFor(sunAlt) : null, moonLin, sunOverHills };
+  return { ob, sun, moon, phase, planets, sats, satTrail, decBore, boreEnu, boreJ2000, sunAlt, day, sky: st.layers.land ? skyFor(sunAlt) : null, moonLin, sunOverHills };
 }
 
 // The real terrain's heights (terrain.png), fetched when the Landscape is first shown.
@@ -404,7 +405,7 @@ function render() {
     cam, dpr, ob: frame.ob, zoom, layers: { ...st.layers, beam: st.beamMode !== "off" }, data, skyline, stations: siteModels(st.release).stations,
     dome: onSite, ground: v.kind === "ground", day: st.layers.atmos ? frame.day : 0, sun: frame.sun, moon: frame.moon, phase: frame.phase,
     sunObj: { type: "sun", name: "Sun", v: frame.sun.j2000 }, moonObj: { type: "moon", name: "Moon", v: frame.moon.j2000 },
-    planets: frame.planets, sats: frame.sats, flux: (o) => fluxAt(o, fCentre()),
+    planets: frame.planets, sats: frame.sats, satTrail: frame.satTrail, flux: (o) => fluxAt(o, fCentre()),
     decBore: frame.decBore, boreJ2000: frame.boreJ2000, band: st.band, array: site.array,
     sunMonths: sunMonths(st.t), clock: hhmm, selected: st.selected,
     lon0Label: centre ? A.lonlat(centre)[0] : 0,
@@ -563,11 +564,9 @@ function candidates() {
     ...(L.sources ? data.sources3c.map((s) => s.obj) : []),
     ...(L.gleamx ? data.gleamx.filter((s) => !(L.sources && s.crr) && !(L.snrs && s.inSnr)).map((s) => s.obj) : []),
     ...(L.snrs ? data.snrs.filter((s) => !(L.sources && s.in3c)).map((s) => s.obj) : []),
-    ...data.pulsars.filter((p) => p.highlight || p.flux >= 20).map((p) => p.obj),
-    ...(L.frbs ? data.frbs.filter((f) => f.repeater && f.bursts >= 10).map((f) => f.obj) : []),   // the busy repeaters
-    { type: "sun", name: "Sun", v: frame.sun.j2000 },
-    { type: "moon", name: "Moon", v: frame.moon.j2000 },
-    ...frame.planets.map((p) => p.obj),
+    ...(L.pulsars ? data.pulsars.filter((p) => p.highlight || p.flux >= 20).map((p) => p.obj) : []),
+    ...(L.sunmoon ? [{ type: "sun", name: "Sun", v: frame.sun.j2000 }, { type: "moon", name: "Moon", v: frame.moon.j2000 }] : []),
+    ...(L.planets ? frame.planets.map((p) => p.obj) : []),
     ...frame.sats.map((q) => q.obj),
   ];
 }

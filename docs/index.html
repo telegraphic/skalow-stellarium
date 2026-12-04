@@ -104,7 +104,6 @@
     .coords label { display: flex; align-items: center; gap: 6px; min-width: 0; }
     .coords label span { width: 2.2em; }
     .coords input[type="number"] { width: auto; flex: 1; min-width: 0; }
-    .sub-h { color: var(--faint); font-size: 11px; margin: 9px 0 4px; }
 
     ul.list { list-style: none; margin: 0; padding: 0; }
     ul.list li { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 3px 0; cursor: pointer; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
@@ -209,15 +208,18 @@
       </div>
     </section>
 
-    <section aria-label="Layers">
-      <h2>Layers</h2>
-      <div class="layers" id="layers"></div>
-      <div class="sub-h">Array release</div>
+    <section aria-label="Array release">
+      <h2>Array release</h2>
       <span class="seg" id="releases">
         <button class="btn" data-release="aastar_mod" title="AA* (Mod): 257 stations (ECP-260072)">AA* (Mod)</button>
         <button class="btn" data-release="aastar" title="AA*: 307 stations (Roll-Out Plan, revision 10)">AA*</button>
         <button class="btn" data-release="aa4" title="AA4: all 512 stations">AA4</button>
       </span>
+    </section>
+
+    <section aria-label="Layers">
+      <h2>Layers</h2>
+      <div class="layers" id="layers"></div>
     </section>
 
     <section aria-label="Catalogues">

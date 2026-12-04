@@ -8,7 +8,8 @@ export const STALE_DAYS = 14;            // orbits older (or newer) than this ar
 const R_EARTH_KM = 6378.137;
 const CULL_MS = 2000;                    // wall time between full passes
 const CULL_SIM_MS = 60000;               // or sim time: a rising satellite is drawn within a minute
-const CULL_ALT_DEG = -2;                 // kept by a full pass: just below the horizon, to rise in
+const CULL_ALT_DEG = -2;
+const TRAIL_MIN = 10, TRAIL_STEP_S = 15;     // a selected satellite's trail: ±10 min, a point every 15 s                 // kept by a full pass: just below the horizon, to rise in
 
 /** The snapshot's rows as records: { name, norad, cls, epochMs, rec }. */
 export function loadSats(json) {
@@ -40,7 +41,26 @@ export function place(s, ms, ob, sunJ2000, gd = siteGd(ob.site), gmst = gstime(n
 
 /** A cache of which satellites are near the sky, so a frame propagates only those. */
 export class SatSky {
-  constructor(sats, fetched) { this.sats = sats; this.fetched = fetched; this.near = []; this.wall = -Infinity; this.sim = NaN; }
+  constructor(sats, fetched) {
+    this.sats = sats; this.fetched = fetched; this.near = []; this.wall = -Infinity; this.sim = NaN;
+    this.byId = new Map(sats.map((s) => [s.norad, s]));
+  }
+
+  /** The path of satellite norad across the sky from TRAIL_MIN before ms to
+   *  TRAIL_MIN after, as it looks from the site at ms: { past, next }, each a
+   *  list of J2000 vectors, every TRAIL_STEP_S. */
+  track(norad, ms, ob, sunJ2000) {
+    const s = this.byId.get(norad), past = [], next = [];
+    if (!s) return { past, next };
+    const gd = siteGd(ob.site);
+    for (let dt = -TRAIL_MIN * 60; dt <= TRAIL_MIN * 60; dt += TRAIL_STEP_S) {
+      const t = ms + dt * 1000;
+      const q = place(s, t, ob, sunJ2000, gd, gstime(new Date(t)));   // ob at ms: the path on today's sky
+      if (q) (dt <= 0 ? past : next).push(q.j2000);
+      if (q && dt === 0) next.push(q.j2000);              // the two halves meet at the satellite
+    }
+    return { past, next };
+  }
 
   /** The satellites above the horizon at ms, with obj for picking. */
   at(ms, ob, sunJ2000) {
